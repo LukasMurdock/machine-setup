@@ -67,11 +67,27 @@ if (-not $svc -or $svc.Status -ne 'Running') {
   Start-Service sshd -ErrorAction Continue
 }
 
-# Always lock down host private keys (user ACEs like PC:M cause sshd to offer ZERO host keys!)
-Get-ChildItem 'C:\ProgramData\ssh' -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue | ForEach-Object {
-  icacls.exe $_.FullName /setowner 'NT AUTHORITY\SYSTEM' | Out-Null
-  icacls.exe $_.FullName /inheritance:r /grant 'SYSTEM:F' /grant 'Administrators:F' | Out-Null
+# Always lock down host private keys with a clean FileSecurity ACL (removes explicit user ACEs like PC:M
+# that `icacls /inheritance:r` leaves behind and that cause sshd to offer ZERO host keys!)
+function Lock-SshPrivateFile([string]$FilePath) {
+  if (-not (Test-Path $FilePath)) { return }
+  $acl = New-Object System.Security.AccessControl.FileSecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  $acl.SetOwner([System.Security.Principal.NTAccount]'NT AUTHORITY\SYSTEM')
+  $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('NT AUTHORITY\SYSTEM', 'FullControl', 'Allow')))
+  $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('BUILTIN\Administrators', 'FullControl', 'Allow')))
+  Set-Acl -Path $FilePath -AclObject $acl
 }
+
+# Remove service-SID write warning on C:\ProgramData\ssh directory
+if (Test-Path 'C:\ProgramData\ssh') {
+  icacls.exe 'C:\ProgramData\ssh' /remove 'NT SERVICE\sshd' 2>$null | Out-Null
+}
+
+Get-ChildItem 'C:\ProgramData\ssh' -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue | ForEach-Object {
+  Lock-SshPrivateFile $_.FullName
+}
+Lock-SshPrivateFile 'C:\ProgramData\ssh\sshd_config'
 
 # Always sync administrators_authorized_keys even if sshd was already running
 $srcKeys2 = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) 'ssh\authorized_keys'
@@ -87,7 +103,7 @@ if (Test-Path $srcKeys2) {
     }
   }
   [IO.File]::WriteAllText($dstKeys2, $cur2, [Text.UTF8Encoding]::new($false))
-  icacls.exe $dstKeys2 /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+  Lock-SshPrivateFile $dstKeys2
   Write-Host "Verified administrators_authorized_keys ($((Get-Item $dstKeys2).Length) bytes)" -ForegroundColor Green
 }
 
@@ -97,4 +113,8 @@ Restart-Service sshd -Force -ErrorAction Continue
 
 Write-Host "`n=== 5. Final sshd status ===" -ForegroundColor Green
 Get-Service sshd -ErrorAction SilentlyContinue | Format-Table Name,Status,StartType
+if ($sshdBin) {
+  Write-Host 'Loaded host keys (sshd -T):' -ForegroundColor Cyan
+  & $sshdBin -T 2>$null | Select-String '^hostkey '
+}
 Read-Host 'Press Enter to close'

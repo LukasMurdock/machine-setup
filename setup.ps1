@@ -138,11 +138,23 @@ if (Test-Path "`$pf\install-sshd.ps1") { & "`$pf\install-sshd.ps1" }
 if (Test-Path "`$pf\ssh-keygen.exe")   { & "`$pf\ssh-keygen.exe" -A | Out-Null }
 if (Test-Path "`$pf\FixHostFilePermissions.ps1") { & "`$pf\FixHostFilePermissions.ps1" -Confirm:`$false | Out-Null }
 
-# Explicitly lock down host private keys (any user ACE like PC:M causes sshd to offer ZERO host keys!)
-Get-ChildItem 'C:\ProgramData\ssh' -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue | ForEach-Object {
-  icacls.exe `$_.FullName /setowner 'NT AUTHORITY\SYSTEM' | Out-Null
-  icacls.exe `$_.FullName /inheritance:r /grant 'SYSTEM:F' /grant 'Administrators:F' | Out-Null
+# Explicitly lock down host private keys with a clean FileSecurity ACL (removes explicit user ACEs like PC:M)
+function Lock-SshPrivateFile([string]`$FilePath) {
+  if (-not (Test-Path `$FilePath)) { return }
+  `$acl = New-Object System.Security.AccessControl.FileSecurity
+  `$acl.SetAccessRuleProtection(`$true, `$false)
+  `$acl.SetOwner([System.Security.Principal.NTAccount]'NT AUTHORITY\SYSTEM')
+  `$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('NT AUTHORITY\SYSTEM', 'FullControl', 'Allow')))
+  `$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('BUILTIN\Administrators', 'FullControl', 'Allow')))
+  Set-Acl -Path `$FilePath -AclObject `$acl
 }
+if (Test-Path 'C:\ProgramData\ssh') {
+  icacls.exe 'C:\ProgramData\ssh' /remove 'NT SERVICE\sshd' 2>`$null | Out-Null
+}
+Get-ChildItem 'C:\ProgramData\ssh' -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue | ForEach-Object {
+  Lock-SshPrivateFile `$_.FullName
+}
+Lock-SshPrivateFile 'C:\ProgramData\ssh\sshd_config'
 
 # Prepend C:\Program Files\OpenSSH to Machine PATH so modern ssh.exe (PQ KEX) wins over System32
 `$mPath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
@@ -157,7 +169,7 @@ if (Test-Path `$pwshExe) {
   New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name 'DefaultShell' -Value `$pwshExe -PropertyType String -Force | Out-Null
 }
 
-# 4. Authorize SSH public keys for Admin accounts (literal Contains, strict ACLs)
+# 4. Authorize SSH public keys for Admin accounts (literal Contains, strict clean ACL)
 `$srcKeys = '$repoAuthKeys'
 `$dstKeys = 'C:\ProgramData\ssh\administrators_authorized_keys'
 if (Test-Path `$srcKeys) {
@@ -171,7 +183,17 @@ if (Test-Path `$srcKeys) {
     }
   }
   [IO.File]::WriteAllText(`$dstKeys, `$cur, [Text.UTF8Encoding]::new(`$false))
-  icacls.exe `$dstKeys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+  Lock-SshPrivateFile `$dstKeys
+}
+
+# 4b. If current local account has a blank password, enable Winlogon AutoAdminLogon automatically
+`$lu = Get-LocalUser -Name '$env:USERNAME' -ErrorAction SilentlyContinue
+if (`$lu -and (`$null -eq `$lu.PasswordLastSet)) {
+  `$wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+  Set-ItemProperty -Path `$wl -Name AutoAdminLogon -Value '1'
+  Set-ItemProperty -Path `$wl -Name DefaultUserName -Value '$env:USERNAME'
+  Set-ItemProperty -Path `$wl -Name DefaultDomainName -Value '$env:COMPUTERNAME'
+  Set-ItemProperty -Path `$wl -Name DefaultPassword -Value ''
 }
 
 # 5. Restart sshd (reloads host keys + config) & ensure firewall rule

@@ -54,6 +54,29 @@ if ($env:SKIP_AUTOLOGON_GUI -eq '1') {
   exit 0
 }
 
+# If the current local account has a blank password, Sysinternals Autologon refuses NULL passwords;
+# write the Winlogon auto-logon keys directly instead.
+$localUser = Get-LocalUser -Name $env:USERNAME -ErrorAction SilentlyContinue
+$hasBlankPassword = [bool]($localUser -and ($null -eq $localUser.PasswordLastSet))
+if ($hasBlankPassword) {
+  Write-Host "==> Detected blank local password for $env:USERNAME — configuring Winlogon AutoAdminLogon directly..." -ForegroundColor Cyan
+  $cmd = @"
+`$p = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+Set-ItemProperty -Path `$p -Name AutoAdminLogon -Value '1'
+Set-ItemProperty -Path `$p -Name DefaultUserName -Value '$env:USERNAME'
+Set-ItemProperty -Path `$p -Name DefaultDomainName -Value '$env:COMPUTERNAME'
+Set-ItemProperty -Path `$p -Name DefaultPassword -Value ''
+"@
+  $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  if ($isAdmin) {
+    Invoke-Expression $cmd
+  } else {
+    Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd)
+  }
+  Write-Host '  enabled AutoAdminLogon=1 for blank-password account.' -ForegroundColor Green
+  exit 0
+}
+
 Write-Host "==> Launching Sysinternals Autologon ($exe)..." -ForegroundColor Cyan
 Write-Host '    Enter your Windows password once and click Enable.' -ForegroundColor Yellow
 Write-Host '    After any reboot, Windows will sign in -> start T3 Connect -> lock the screen.' -ForegroundColor Yellow
