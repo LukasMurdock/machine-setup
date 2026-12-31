@@ -91,6 +91,7 @@ function writeSecretFile(targetPath, contents) {
 }
 
 function resolveSshBin() {
+  if (IS_WIN && fs.existsSync("C:\\Program Files\\OpenSSH\\ssh.exe")) return "C:\\Program Files\\OpenSSH\\ssh.exe";
   if (!IS_WIN && fs.existsSync("/opt/homebrew/bin/ssh")) return "/opt/homebrew/bin/ssh";
   if (!IS_WIN && fs.existsSync("/usr/local/bin/ssh")) return "/usr/local/bin/ssh";
   return IS_WIN ? "ssh.exe" : "ssh";

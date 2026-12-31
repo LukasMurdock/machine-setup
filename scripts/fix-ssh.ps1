@@ -39,14 +39,50 @@ if (-not $svc -or $svc.Status -ne 'Running') {
   if (Test-Path "$pf\ssh-keygen.exe") { & "$pf\ssh-keygen.exe" -A }
   if (Test-Path "$pf\FixHostFilePermissions.ps1") { & "$pf\FixHostFilePermissions.ps1" -Confirm:$false }
 
-  # Re-lock administrators_authorized_keys
+  # Sync administrators_authorized_keys from repo ssh/authorized_keys & lock ACLs
+  $srcKeys = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) 'ssh\authorized_keys'
   $dstKeys = 'C:\ProgramData\ssh\administrators_authorized_keys'
-  if (Test-Path $dstKeys) {
+  if (Test-Path $srcKeys) {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $dstKeys) | Out-Null
+    [string]$cur = if (Test-Path $dstKeys) { (Get-Content $dstKeys -Raw -ErrorAction SilentlyContinue) } else { '' }
+    if ($null -eq $cur) { $cur = '' }
+    $lines = Get-Content $srcKeys | Where-Object { $_ -and -not $_.TrimStart().StartsWith('#') } | ForEach-Object { $_.Trim() }
+    foreach ($k in $lines) {
+      if (-not $cur.Contains($k)) {
+        $cur = if ($cur.Length -gt 0 -and -not $cur.EndsWith("`n")) { "$cur`r`n$k`r`n" } else { "$cur$k`r`n" }
+      }
+    }
+    [IO.File]::WriteAllText($dstKeys, $cur, [Text.UTF8Encoding]::new($false))
     icacls.exe $dstKeys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+    Write-Host "Synced administrators_authorized_keys ($((Get-Item $dstKeys).Length) bytes)" -ForegroundColor Green
+  }
+
+  # Prepend C:\Program Files\OpenSSH to Machine PATH
+  $mPath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  if ($mPath -notlike "*$pf*") {
+    [Environment]::SetEnvironmentVariable('Path', "$pf;$mPath", 'Machine')
   }
 
   Set-Service sshd -StartupType Automatic -ErrorAction SilentlyContinue
   Start-Service sshd -ErrorAction Continue
+}
+
+# Always sync administrators_authorized_keys even if sshd was already running
+$srcKeys2 = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) 'ssh\authorized_keys'
+$dstKeys2 = 'C:\ProgramData\ssh\administrators_authorized_keys'
+if (Test-Path $srcKeys2) {
+  New-Item -ItemType Directory -Force (Split-Path -Parent $dstKeys2) | Out-Null
+  [string]$cur2 = if (Test-Path $dstKeys2) { (Get-Content $dstKeys2 -Raw -ErrorAction SilentlyContinue) } else { '' }
+  if ($null -eq $cur2) { $cur2 = '' }
+  $lines2 = Get-Content $srcKeys2 | Where-Object { $_ -and -not $_.TrimStart().StartsWith('#') } | ForEach-Object { $_.Trim() }
+  foreach ($k in $lines2) {
+    if (-not $cur2.Contains($k)) {
+      $cur2 = if ($cur2.Length -gt 0 -and -not $cur2.EndsWith("`n")) { "$cur2`r`n$k`r`n" } else { "$cur2$k`r`n" }
+    }
+  }
+  [IO.File]::WriteAllText($dstKeys2, $cur2, [Text.UTF8Encoding]::new($false))
+  icacls.exe $dstKeys2 /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+  Write-Host "Verified administrators_authorized_keys ($((Get-Item $dstKeys2).Length) bytes)" -ForegroundColor Green
 }
 
 Write-Host "`n=== 5. Final sshd status ===" -ForegroundColor Green

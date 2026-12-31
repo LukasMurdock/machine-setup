@@ -26,6 +26,7 @@ function Refresh-Path {
   $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   $extra = @(
+    'C:\Program Files\OpenSSH',
     (Join-Path $env:USERPROFILE '.local\bin'),
     (Join-Path $env:USERPROFILE '.t3\bin'),
     (Join-Path $env:LOCALAPPDATA 'mise\shims'),
@@ -80,11 +81,11 @@ mise bootstrap --adopt $Repo --update --yes
 if ($LASTEXITCODE -ne 0) { throw "mise bootstrap failed with exit $LASTEXITCODE" }
 Refresh-Path
 
-# 4b. Auto-install Rex Server + Windows OpenSSH Server + authorized_keys (1 UAC prompt if needed)
+# 4b. Auto-install Rex Server + OpenSSH 10.4 Server + authorized_keys (1 UAC prompt if needed)
 $repoAuthKeys = Join-Path $MiseDir 'ssh\authorized_keys'
 $pubKeys = @()
 if (Test-Path $repoAuthKeys) {
-  $pubKeys = Get-Content $repoAuthKeys | Where-Object { $_ -and -not $_.TrimStart().StartsWith('#') }
+  $pubKeys = Get-Content $repoAuthKeys | Where-Object { $_ -and -not $_.TrimStart().StartsWith('#') } | ForEach-Object { $_.Trim() }
 }
 
 # Write public keys to user ~/.ssh/authorized_keys (non-elevated, for standard accounts)
@@ -93,62 +94,54 @@ if ($pubKeys.Count -gt 0) {
   foreach ($k in $pubKeys) { Add-LineIfMissing $userAuthKeys $k }
 }
 
-$rexInstalled = (Have-Cmd 'rex') -or [bool](winget list --id Superlogical.RexServer --exact 2>$null | Select-String 'Superlogical.RexServer')
+$rexInstalled = (Have-Cmd 'rex') -or (Test-Path 'C:\Program Files\Rex Server\rex.exe')
 $sshdSvc = Get-Service -Name 'sshd' -ErrorAction SilentlyContinue
-$sshdRunning = [bool]($sshdSvc -and $sshdSvc.Status -eq 'Running')
+$sshdRunning = [bool]($sshdSvc -and $sshdSvc.Status -eq 'Running' -and (Test-Path 'C:\Program Files\OpenSSH\sshd.exe'))
 $adminAuthKeys = 'C:\ProgramData\ssh\administrators_authorized_keys'
 $keysSynced = $true
 if ($pubKeys.Count -gt 0) {
-  if (-not (Test-Path $adminAuthKeys)) {
-    $keysSynced = $false
-  } else {
-    $existingAdmin = Get-Content $adminAuthKeys -Raw -ErrorAction SilentlyContinue
-    foreach ($k in $pubKeys) {
-      if ($existingAdmin -notlike "*$k*") { $keysSynced = $false }
+  try {
+    if (-not (Test-Path $adminAuthKeys) -or (Get-Item $adminAuthKeys).Length -eq 0) {
+      $keysSynced = $false
+    } else {
+      $existingAdmin = Get-Content $adminAuthKeys -Raw -ErrorAction Stop
+      foreach ($k in $pubKeys) {
+        if (-not $existingAdmin.Contains($k)) { $keysSynced = $false }
+      }
     }
+  } catch {
+    # Non-elevated user cannot read administrators_authorized_keys; verify inside elevated block if needed
+    $keysSynced = $false
   }
 }
 
 if (-not $rexInstalled -or -not $sshdRunning -or -not $keysSynced) {
-  Write-Step 'Configuring Rex Server + Windows OpenSSH Server (approve 1 UAC prompt)...'
+  Write-Step 'Configuring Rex Server + OpenSSH 10.4 Server + SSH keys (approve 1 UAC prompt)...'
   $elevScript = Join-Path $env:TEMP 'machine-setup-elevated.ps1'
   $elevBody = @"
 `$ErrorActionPreference = 'Continue'
 # 1. Rex Server via Superlogical custom WinGet source
-if (-not (Get-Command rex -ErrorAction SilentlyContinue) -and -not (winget list --id Superlogical.RexServer --exact 2>`$null | Select-String 'Superlogical.RexServer')) {
+if (-not (Get-Command rex -ErrorAction SilentlyContinue) -and -not (Test-Path 'C:\Program Files\Rex Server\rex.exe')) {
   if (-not (winget source list --name rex 2>`$null | Select-String 'pkgs.superlogical.com')) {
     winget source add --name rex --arg https://pkgs.superlogical.com/rex/winget --type Microsoft.Rest --explicit
   }
   winget install --id Superlogical.RexServer --exact --source rex --installer-type msi --accept-package-agreements --accept-source-agreements --disable-interactivity
 }
 
-# 2. Windows OpenSSH Server (required for Rex remote ssh:// connections)
-if (-not (Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
-  Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+# 2. Modern OpenSSH Server (Microsoft.OpenSSH.Preview 10.4) — avoids broken legacy System32 7.7/libcrypto mismatch
+`$pf = 'C:\Program Files\OpenSSH'
+if (-not (Test-Path "`$pf\sshd.exe")) {
+  Stop-Service -Name sshd -Force -ErrorAction SilentlyContinue
+  winget install -e --id Microsoft.OpenSSH.Preview --accept-package-agreements --accept-source-agreements --disable-interactivity --override 'ADDLOCAL=Server'
 }
-`$sshDataDir = 'C:\ProgramData\ssh'
-`$sshBinDir  = 'C:\Windows\System32\OpenSSH'
-New-Item -ItemType Directory -Force `$sshDataDir | Out-Null
+if (Test-Path "`$pf\install-sshd.ps1") { & "`$pf\install-sshd.ps1" }
+if (Test-Path "`$pf\ssh-keygen.exe")   { & "`$pf\ssh-keygen.exe" -A | Out-Null }
+if (Test-Path "`$pf\FixHostFilePermissions.ps1") { & "`$pf\FixHostFilePermissions.ps1" -Confirm:`$false | Out-Null }
 
-# Fix strict ACLs on C:\ProgramData\ssh (Windows 11 inherited perms cause Start-Service sshd to fail)
-icacls.exe `$sshDataDir /inheritance:r /grant 'SYSTEM:(OI)(CI)F' /grant 'Administrators:(OI)(CI)F' /grant 'NT SERVICE\sshd:(OI)(CI)F' | Out-Null
-
-# Ensure sshd_config exists with strict ACLs
-`$sshdCfg = Join-Path `$sshDataDir 'sshd_config'
-`$defaultCfg = Join-Path `$sshBinDir 'sshd_config_default'
-if (-not (Test-Path `$sshdCfg) -and (Test-Path `$defaultCfg)) {
-  Copy-Item `$defaultCfg `$sshdCfg -Force
-}
-if (Test-Path `$sshdCfg) {
-  icacls.exe `$sshdCfg /inheritance:r /grant 'SYSTEM:F' /grant 'Administrators:F' /grant 'NT SERVICE\sshd:R' | Out-Null
-}
-
-# Generate host keys if missing and lock down their ACLs
-if (-not (Get-ChildItem `$sshDataDir -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue)) {
-  & (Join-Path `$sshBinDir 'ssh-keygen.exe') -A | Out-Null
-}
-Get-ChildItem `$sshDataDir -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue | ForEach-Object {
-  icacls.exe `$_.FullName /inheritance:r /grant 'SYSTEM:F' /grant 'Administrators:F' /grant 'NT SERVICE\sshd:R' | Out-Null
+# Prepend C:\Program Files\OpenSSH to Machine PATH so modern ssh.exe (PQ KEX) wins over System32
+`$mPath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+if (`$mPath -notlike "*`$pf*") {
+  [Environment]::SetEnvironmentVariable('Path', "`$pf;`$mPath", 'Machine')
 }
 
 # 3. Default SSH shell -> PowerShell 7 if installed
@@ -158,28 +151,26 @@ if (Test-Path `$pwshExe) {
   New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name 'DefaultShell' -Value `$pwshExe -PropertyType String -Force | Out-Null
 }
 
-# 4. Authorize SSH public keys for Admin accounts (Windows sshd requires strict ACLs)
+# 4. Authorize SSH public keys for Admin accounts (literal Contains, strict ACLs)
 `$srcKeys = '$repoAuthKeys'
 `$dstKeys = 'C:\ProgramData\ssh\administrators_authorized_keys'
 if (Test-Path `$srcKeys) {
-  if (-not (Test-Path `$dstKeys)) { New-Item -ItemType File -Force `$dstKeys | Out-Null }
-  `$cur = Get-Content `$dstKeys -Raw -ErrorAction SilentlyContinue
-  Get-Content `$srcKeys | Where-Object { `$_ -and -not `$_.TrimStart().StartsWith('#') } | ForEach-Object {
-    if (`$cur -notlike "*`$_*") { Add-Content -Path `$dstKeys -Value `$_ }
+  New-Item -ItemType Directory -Force (Split-Path -Parent `$dstKeys) | Out-Null
+  [string]`$cur = if (Test-Path `$dstKeys) { (Get-Content `$dstKeys -Raw -ErrorAction SilentlyContinue) } else { '' }
+  if (`$null -eq `$cur) { `$cur = '' }
+  `$lines = Get-Content `$srcKeys | Where-Object { `$_ -and -not `$_.TrimStart().StartsWith('#') } | ForEach-Object { `$_.Trim() }
+  foreach (`$k in `$lines) {
+    if (-not `$cur.Contains(`$k)) {
+      `$cur = if (`$cur.Length -gt 0 -and -not `$cur.EndsWith("`n")) { "`$cur`r`n`$k`r`n" } else { "`$cur`$k`r`n" }
+    }
   }
+  [IO.File]::WriteAllText(`$dstKeys, `$cur, [Text.UTF8Encoding]::new(`$false))
   icacls.exe `$dstKeys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
 }
 
 # 5. Start sshd & ensure firewall rule
 Set-Service -Name sshd -StartupType Automatic
-try {
-  Start-Service -Name sshd -ErrorAction Stop
-} catch {
-  Write-Host "Start-Service sshd failed: `$(`$_.Exception.Message)" -ForegroundColor Yellow
-  Write-Host 'Running sshd.exe -t to diagnose:' -ForegroundColor Yellow
-  & (Join-Path `$sshBinDir 'sshd.exe') -t
-  Start-Sleep -Seconds 6
-}
+Start-Service -Name sshd
 if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
   New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
 } else {
@@ -225,8 +216,8 @@ $profiles = @(
   (Join-Path $env:USERPROFILE 'Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1')
 )
 foreach ($p in $profiles) {
-  Add-LineIfMissing $p '(& mise activate pwsh) | Out-String | Invoke-Expression'
-  Add-LineIfMissing $p '(& fnox activate pwsh) | Out-String | Invoke-Expression'
+  Add-LineIfMissing $p 'if (Get-Command mise -ErrorAction SilentlyContinue) { mise activate pwsh | Out-String | Invoke-Expression }'
+  Add-LineIfMissing $p 'if (Get-Command fnox -ErrorAction SilentlyContinue) { fnox activate pwsh | Out-String | Invoke-Expression }'
 }
 
 # 7. Optional: hydrate saved sessions via fnox + 1Password (never forces browser logins)
