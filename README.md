@@ -34,7 +34,6 @@ $env:SKIP_AUTH = "1"; irm https://raw.githubusercontent.com/LukasMurdock/machine
 1. Sign into **Chrome** (Google account) → syncs browser + makes `agy login` a 1-click Google OAuth approval.
 2. Sign into **VS Code** → pulls Settings Sync (extensions, keybindings, settings).
 3. Launch **T3 Code** → automatically picks up `opencode`, `claude`, `codex`, `pi`, and `agy`.
-4. *(Windows only, optional)* Open an Admin PowerShell and run `mise run install-rex-win` for Rex Server.
 
 ---
 

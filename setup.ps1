@@ -79,6 +79,25 @@ mise bootstrap --adopt $Repo --update --yes
 if ($LASTEXITCODE -ne 0) { throw "mise bootstrap failed with exit $LASTEXITCODE" }
 Refresh-Path
 
+# 4b. Auto-install Rex Server via Superlogical's custom WinGet source (1 UAC prompt if not yet installed)
+$rexInstalled = (Have-Cmd 'rex') -or [bool](winget list --id Superlogical.RexServer --exact 2>$null | Select-String 'Superlogical.RexServer')
+if (-not $rexInstalled) {
+  Write-Step 'Installing Rex Server (approve UAC prompt for custom WinGet source + MSI)...'
+  $rexCmd = "if (-not (winget source list --name rex 2>`$null | Select-String 'pkgs.superlogical.com')) { winget source add --name rex --arg https://pkgs.superlogical.com/rex/winget --type Microsoft.Rest --explicit }; winget install --id Superlogical.RexServer --exact --source rex --installer-type msi --accept-package-agreements --accept-source-agreements --disable-interactivity"
+  $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  try {
+    if ($isAdmin) {
+      Invoke-Expression $rexCmd
+    } else {
+      $proc = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $rexCmd)
+      if ($proc.ExitCode -ne 0) { Write-Host "Rex Server install exited with $($proc.ExitCode) (retry anytime via 'mise run install-rex-win')." }
+    }
+    Refresh-Path
+  } catch {
+    Write-Host "Skipped Rex Server (UAC declined or failed; retry anytime via 'mise run install-rex-win')."
+  }
+}
+
 # 5. Install global fnox config
 Write-Step 'Configuring fnox...'
 New-Item -ItemType Directory -Force $FnoxDir | Out-Null
@@ -126,5 +145,4 @@ Setup complete! Next steps:
   1. Open a new PowerShell 7 (pwsh) window
   2. Sign into Chrome (Google account) & VS Code (Settings Sync)
   3. Launch T3 Code — all authenticated CLIs are picked up automatically
-  4. Optional: in an Admin PowerShell, run 'mise run install-rex-win' for Rex Server
 "@ -ForegroundColor Green
