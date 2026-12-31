@@ -1,6 +1,6 @@
 # Ultra-Minimal Machine Setup (`mise bootstrap` + `fnox` + 1Password)
 
-Installs `node`, `fnox`, `op`, `opencode`, `codex`, `claude` (Claude Code), `agy` + Antigravity App, `pi` (`pi.dev`), and **T3 Code** on fresh **macOS** and **Windows** machines.
+Installs `node`, `fnox`, `op`, `opencode`, `codex`, `claude` (Claude Code), `agy` + Antigravity App, `pi` (`pi.dev`), **T3 Code**, **Rex** (`superlogical.com/rex`), and **Tailscale** on fresh **macOS** and **Windows** machines.
 
 ---
 
@@ -15,6 +15,7 @@ Installs `node`, `fnox`, `op`, `opencode`, `codex`, `claude` (Claude Code), `agy
    - `Anthropic` → field `api-key` *(optional, used in `api` profile for `pi` / API-mode)*
    - `OpenAI` → field `api-key` *(optional, used in `api` profile for `pi` / API-mode)*
    - `Google` → field `gemini-api-key` *(optional, for `pi` / Gemini API)*
+   - `Tailscale` → field `auth-key` *(optional: reusable Tailscale auth key for unattended `tailscale up`)*
 
 ---
 
@@ -59,6 +60,9 @@ Add-Content $PROFILE "`n(& fnox activate pwsh) | Out-String | Invoke-Expression"
 [Environment]::SetEnvironmentVariable("OP_SERVICE_ACCOUNT_TOKEN", "ops_...", "User")
 # Open a NEW PowerShell window, then:
 mise run auth-win
+
+# 5. Optional: install Rex Server on Windows (requires elevated/Admin PowerShell for custom WinGet source)
+mise run install-rex-win
 ```
 
 ---

@@ -22,11 +22,14 @@ pi = "latest"          # pi.dev coding agent
 # macOS
 "brew-cask:t3-code" = { version = "latest", os = ["macos"] }
 "brew-cask:antigravity" = { version = "latest", os = ["macos"] }
+"brew-cask:rex-app" = { version = "latest", os = ["macos"] }
+"brew-cask:tailscale-app" = { version = "latest", os = ["macos"] }
 
 # Windows (requires winget, built into Windows 11)
 "winget:Git.Git" = { version = "latest", os = ["windows"] }
 "winget:T3Tools.T3Code" = { version = "latest", os = ["windows"] }
 "winget:Google.Antigravity" = { version = "latest", os = ["windows"] }
+"winget:Tailscale.Tailscale" = { version = "latest", os = ["windows"] }
 
 # ── 3. Tasks: one-command auth & health check ───────────────────────────────
 [tasks.auth]
@@ -55,6 +58,20 @@ elif fnox get OPENCODE_AUTH_JSON >/dev/null 2>&1; then
   echo "opencode: imported auth bundle from 1Password via fnox"
 else
   opencode auth list
+fi
+
+echo "==> Checking Tailscale..."
+TS_BIN="$(command -v tailscale 2>/dev/null || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"
+if [ -x "$TS_BIN" ]; then
+  if ! "$TS_BIN" status >/dev/null 2>&1; then
+    if [ -n "${TAILSCALE_AUTHKEY:-}" ]; then
+      "$TS_BIN" up --auth-key="$TAILSCALE_AUTHKEY"
+    else
+      echo "tailscale: not logged in — open Tailscale.app or run: $TS_BIN up"
+    fi
+  else
+    echo "tailscale: connected"
+  fi
 fi
 
 echo "Done! Launch T3 Code — it automatically picks up all authenticated CLIs."
@@ -91,13 +108,38 @@ if ($env:OPENCODE_API_KEY) {
   }
 }
 
+Write-Host '==> Checking Tailscale...'
+if (Get-Command tailscale -ErrorAction SilentlyContinue) {
+  tailscale status *> $null
+  if ($LASTEXITCODE -ne 0) {
+    if ($env:TAILSCALE_AUTHKEY) {
+      tailscale up --auth-key="$env:TAILSCALE_AUTHKEY"
+    } else {
+      Write-Host 'tailscale: not logged in — open Tailscale or run: tailscale up'
+    }
+  } else {
+    Write-Host 'tailscale: connected'
+  }
+}
+
 Write-Host 'Done! Launch T3 Code — it automatically picks up all authenticated CLIs.'
+"""
+
+[tasks.install-rex-win]
+description = "Install Rex Server on Windows via Superlogical's custom WinGet source (run in elevated PowerShell)"
+shell = "pwsh -NoProfile -Command"
+run = """
+$ErrorActionPreference = 'Stop'
+if (-not (winget source list --name rex 2>$null | Select-String 'pkgs.superlogical.com')) {
+  winget source add --name rex --arg https://pkgs.superlogical.com/rex/winget --type Microsoft.Rest --explicit
+}
+winget install --id Superlogical.RexServer --exact --source rex --installer-type msi --accept-package-agreements --accept-source-agreements
 """
 
 [tasks.doctor]
 description = "Verify every tool is installed and on PATH"
 run = """
-for cmd in node fnox op opencode codex claude agy pi; do
+for cmd in node fnox op opencode codex claude agy pi rex tailscale; do
   printf "%-10s -> %s\n" "$cmd" "$(command -v "$cmd" 2>/dev/null || echo MISSING)"
 done
 """

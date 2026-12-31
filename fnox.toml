@@ -23,6 +23,9 @@ GEMINI_API_KEY    = { provider = "op", value = "Google/gemini-api-key", if_missi
 # so `mise run auth` can restore all OpenCode provider logins with `opencode auth import`
 OPENCODE_AUTH_JSON = { provider = "op", value = "OpenCode/auth-export-json", if_missing = "ignore" }
 
+# Optional: reusable/tagged Tailscale auth key for unattended `tailscale up`
+TAILSCALE_AUTHKEY  = { provider = "op", value = "Tailscale/auth-key", if_missing = "ignore" }
+
 # ── API-only profile: use via `fnox -P api exec -- pi` or `fnox -P api exec -- claude` ──
 # Keeps API keys one command away (or make this your default if you don't use subscriptions).
 [profiles.api.secrets]
