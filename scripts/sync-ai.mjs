@@ -170,31 +170,45 @@ function collectActiveSkills() {
   const skills = [];
   const seen = new Set();
 
-  for (const match of md.matchAll(/\[([^\]]+)\]\(([^)]+\.md)\)/g)) {
-    const linkLabel = match[1].trim();
-    const relTarget = match[2].trim();
-    if (/^https?:\/\//i.test(relTarget)) continue;
+  // Optional bullet alias: `- \`:deepseek\` — [Title](../library/.../swarm.md)`
+  const bulletAliasRe = /^\s*[-*]\s+`:([a-zA-Z0-9][a-zA-Z0-9_-]*)`\s*[—–:-]?\s*\[([^\]]+)\]\(([^)]+\.md)\)/;
+  const plainLinkRe = /\[([^\]]+)\]\(([^)]+\.md)\)/g;
 
-    const absTarget = path.resolve(path.dirname(activeReadme), relTarget);
-    if (!fs.existsSync(absTarget)) {
-      console.log(`  warning: missing active prompt target ${relTarget}`);
-      continue;
+  for (const line of md.split(/\r?\n/)) {
+    const entries = [];
+    const aliased = line.match(bulletAliasRe);
+    if (aliased) {
+      entries.push({ explicitAlias: aliased[1].trim().toLowerCase(), linkLabel: aliased[2].trim(), relTarget: aliased[3].trim() });
+    } else {
+      for (const m of line.matchAll(plainLinkRe)) {
+        entries.push({ explicitAlias: "", linkLabel: m[1].trim(), relTarget: m[2].trim() });
+      }
     }
 
-    const raw = fs.readFileSync(absTarget, "utf8");
-    const parsed = parseFrontmatter(raw);
-    const name = (parsed.fields.name || slugFromFilename(absTarget)).toLowerCase();
-    if (!name || seen.has(name)) continue;
-    seen.add(name);
+    for (const { explicitAlias, linkLabel, relTarget } of entries) {
+      if (/^https?:\/\//i.test(relTarget)) continue;
 
-    const description = parsed.fields.description || linkLabel;
-    skills.push({
-      name,
-      displayName: linkLabel,
-      description,
-      skillMd: buildSkillMarkdown(name, description, raw),
-      openaiYaml: buildOpenAiYaml(linkLabel, description),
-    });
+      const absTarget = path.resolve(path.dirname(activeReadme), relTarget);
+      if (!fs.existsSync(absTarget)) {
+        console.log(`  warning: missing active prompt target ${relTarget}`);
+        continue;
+      }
+
+      const raw = fs.readFileSync(absTarget, "utf8");
+      const parsed = parseFrontmatter(raw);
+      const name = (explicitAlias || parsed.fields.name || slugFromFilename(absTarget)).toLowerCase();
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+
+      const description = parsed.fields.description || linkLabel;
+      skills.push({
+        name,
+        displayName: linkLabel,
+        description,
+        skillMd: buildSkillMarkdown(name, description, raw),
+        openaiYaml: buildOpenAiYaml(linkLabel, description),
+      });
+    }
   }
 
   return skills;
