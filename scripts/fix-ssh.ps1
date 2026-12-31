@@ -67,6 +67,12 @@ if (-not $svc -or $svc.Status -ne 'Running') {
   Start-Service sshd -ErrorAction Continue
 }
 
+# Always lock down host private keys (user ACEs like PC:M cause sshd to offer ZERO host keys!)
+Get-ChildItem 'C:\ProgramData\ssh' -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue | ForEach-Object {
+  icacls.exe $_.FullName /setowner 'NT AUTHORITY\SYSTEM' | Out-Null
+  icacls.exe $_.FullName /inheritance:r /grant 'SYSTEM:F' /grant 'Administrators:F' | Out-Null
+}
+
 # Always sync administrators_authorized_keys even if sshd was already running
 $srcKeys2 = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) 'ssh\authorized_keys'
 $dstKeys2 = 'C:\ProgramData\ssh\administrators_authorized_keys'
@@ -84,6 +90,10 @@ if (Test-Path $srcKeys2) {
   icacls.exe $dstKeys2 /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
   Write-Host "Verified administrators_authorized_keys ($((Get-Item $dstKeys2).Length) bytes)" -ForegroundColor Green
 }
+
+# Restart sshd so it reloads the locked-down host keys
+Set-Service sshd -StartupType Automatic -ErrorAction SilentlyContinue
+Restart-Service sshd -Force -ErrorAction Continue
 
 Write-Host "`n=== 5. Final sshd status ===" -ForegroundColor Green
 Get-Service sshd -ErrorAction SilentlyContinue | Format-Table Name,Status,StartType

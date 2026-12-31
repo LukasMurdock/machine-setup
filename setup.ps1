@@ -138,6 +138,12 @@ if (Test-Path "`$pf\install-sshd.ps1") { & "`$pf\install-sshd.ps1" }
 if (Test-Path "`$pf\ssh-keygen.exe")   { & "`$pf\ssh-keygen.exe" -A | Out-Null }
 if (Test-Path "`$pf\FixHostFilePermissions.ps1") { & "`$pf\FixHostFilePermissions.ps1" -Confirm:`$false | Out-Null }
 
+# Explicitly lock down host private keys (any user ACE like PC:M causes sshd to offer ZERO host keys!)
+Get-ChildItem 'C:\ProgramData\ssh' -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue | ForEach-Object {
+  icacls.exe `$_.FullName /setowner 'NT AUTHORITY\SYSTEM' | Out-Null
+  icacls.exe `$_.FullName /inheritance:r /grant 'SYSTEM:F' /grant 'Administrators:F' | Out-Null
+}
+
 # Prepend C:\Program Files\OpenSSH to Machine PATH so modern ssh.exe (PQ KEX) wins over System32
 `$mPath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 if (`$mPath -notlike "*`$pf*") {
@@ -168,9 +174,9 @@ if (Test-Path `$srcKeys) {
   icacls.exe `$dstKeys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
 }
 
-# 5. Start sshd & ensure firewall rule
+# 5. Restart sshd (reloads host keys + config) & ensure firewall rule
 Set-Service -Name sshd -StartupType Automatic
-Start-Service -Name sshd
+Restart-Service -Name sshd -Force
 if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
   New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
 } else {
