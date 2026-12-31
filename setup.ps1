@@ -186,7 +186,9 @@ if (Test-Path `$srcKeys) {
   Lock-SshPrivateFile `$dstKeys
 }
 
-# 4b. If current local account has a blank password, enable Winlogon AutoAdminLogon automatically
+# 4b. Disable Fast Startup (prevents Windows 11 shutdowns from bouncing into reboots)
+#     and enable Winlogon AutoAdminLogon automatically if local account has a blank password
+Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -Value 0 -ErrorAction SilentlyContinue
 `$lu = Get-LocalUser -Name '$env:USERNAME' -ErrorAction SilentlyContinue
 if (`$lu -and (`$null -eq `$lu.PasswordLastSet)) {
   `$wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'

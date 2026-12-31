@@ -31,7 +31,7 @@ $env:SKIP_AUTH = "1"; irm https://raw.githubusercontent.com/LukasMurdock/machine
 ---
 
 ## Remaining Manual Clicks (~60 seconds)
-1. **Approve T3 Connect on your Mac or phone** (Account menu → **T3 Connect** → verify code printed at the end of setup → **Add machine**) — zero T3 sign-in needed on the new machine, and the T3 background service is already running.
+1. **Pair T3 Code over Tailscale HTTPS** (scan the QR code printed at the end of setup on your iPhone, or open the pairing URL on your Mac — unlimited machines, zero T3 Connect relay cap, persists across reboots via Tailscale Serve).
 2. Sign into **Chrome** (Google account) → syncs browser + makes `agy login` a 1-click Google OAuth approval.
 3. Sign into **VS Code** → pulls Settings Sync (extensions, keybindings, settings).
 

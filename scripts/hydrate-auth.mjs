@@ -406,41 +406,68 @@ function main() {
     }
   }
 
-  // 7. T3 Connect enrollment (`t3 connect --for <email>`)
-  console.log("==> T3 Connect");
-  const t3EmailRes = process.env.T3_CONNECT_EMAIL
-    ? { ok: true, value: clean(process.env.T3_CONNECT_EMAIL) }
-    : opRead("op://Dev-Bootstrap/T3/email", env);
-  if (t3EmailRes.ok) {
-    const conn = spawnSync(t3Bin, ["connect", "--for", t3EmailRes.value], {
-      encoding: "utf8",
-      windowsHide: true,
-      shell: t3UseShell,
-    });
-    if (conn.error) {
-      console.log(`  skipped (t3 CLI not found at ${t3Bin}: ${conn.error.message})`);
-    } else if (conn.status === 0) {
-      const out = (conn.stdout || conn.stderr || "").trim();
-      for (const line of out.split(/\r?\n/)) {
-        if (line.trim()) console.log(`  ${line}`);
+  // 7. T3 Code remote access — Pure Tailscale HTTPS by default (unlimited machines, no relay).
+  //    Set T3_USE_CONNECT=1 to use T3 Connect instead.
+  console.log("==> T3 Code (Tailscale HTTPS)");
+  const t3Installed = spawnSync(t3Bin, ["service", "install"], {
+    encoding: "utf8",
+    windowsHide: true,
+    shell: t3UseShell,
+  });
+  if (t3Installed.error) {
+    console.log(`  skipped (t3 CLI not found at ${t3Bin}: ${t3Installed.error.message})`);
+  } else {
+    if (t3SettingsChanged) {
+      const restart = spawnSync(t3Bin, ["service", "restart"], {
+        encoding: "utf8",
+        windowsHide: true,
+        shell: t3UseShell,
+      });
+      if (restart.status === 0) {
+        console.log("  restarted t3 background service to load enabled providers");
+      }
+    }
+
+    if (process.env.T3_USE_CONNECT === "1") {
+      const t3EmailRes = process.env.T3_CONNECT_EMAIL
+        ? { ok: true, value: clean(process.env.T3_CONNECT_EMAIL) }
+        : opRead("op://Dev-Bootstrap/T3/email", env);
+      if (t3EmailRes.ok) {
+        const conn = spawnSync(t3Bin, ["connect", "--for", t3EmailRes.value], {
+          encoding: "utf8",
+          windowsHide: true,
+          shell: t3UseShell,
+        });
+        const out = (conn.stdout || conn.stderr || "").trim();
+        for (const line of out.split(/\r?\n/)) {
+          if (line.trim()) console.log(`  ${line}`);
+        }
       }
     } else {
-      console.error(`  t3 connect --for failed (${conn.status}): ${(conn.stderr || conn.stdout || "").trim()}`);
-    }
-  } else if (!t3EmailRes.notFound) {
-    console.error(`  ERROR reading Dev-Bootstrap/T3/email: ${t3EmailRes.error}`);
-  } else {
-    console.log("  skipped T3 Connect (add Dev-Bootstrap/T3 field 'email' to auto-enroll)");
-  }
-
-  if (t3SettingsChanged) {
-    const restart = spawnSync(t3Bin, ["service", "restart"], {
-      encoding: "utf8",
-      windowsHide: true,
-      shell: t3UseShell,
-    });
-    if (restart.status === 0) {
-      console.log("  restarted t3 background service to load enabled providers");
+      // Turn off T3 Connect relay and publish directly over persistent Tailscale Serve HTTPS
+      spawnSync(t3Bin, ["up", "--no-connect", "--yes"], {
+        encoding: "utf8",
+        windowsHide: true,
+        shell: t3UseShell,
+      });
+      const tsUp = spawnSync(tsBin, ["status"], { encoding: "utf8", windowsHide: true });
+      if (tsUp.status === 0) {
+        const pair = spawnSync(t3Bin, ["pair", "--tailscale", "--ttl", "30m"], {
+          encoding: "utf8",
+          windowsHide: true,
+          shell: t3UseShell,
+        });
+        if (pair.status === 0) {
+          console.log("  published over Tailscale HTTPS (scan QR or open pairing URL on Mac/iPhone):");
+          for (const line of (pair.stdout || "").split(/\r?\n/)) {
+            if (line.trim()) console.log(`  ${line}`);
+          }
+        } else {
+          console.error(`  t3 pair --tailscale failed (${pair.status}): ${(pair.stderr || pair.stdout || "").trim()}`);
+        }
+      } else {
+        console.log("  Tailscale not connected yet — run `t3 pair --tailscale` once Tailscale is up");
+      }
     }
   }
 
