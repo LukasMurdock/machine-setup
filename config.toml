@@ -7,9 +7,9 @@ bash = true
 
 # ── 1. Cross-platform CLIs & runtimes (macOS + Windows x64/arm64) ───────────
 [tools]
-node = "24"            # required by pi (>=22.19) and JS tooling
-fnox = "latest"        # jdx secret manager (pairs with mise + 1Password)
-op = "latest"          # 1Password CLI (used under the hood by fnox)
+node = "24"                  # required by pi (>=22.19) and JS tooling
+"github:jdx/fnox" = "latest" # jdx secret manager (use github: directly; packslip has <24h single-release issue)
+op = "latest"                # 1Password CLI (used under the hood by fnox)
 opencode = "latest"    # OpenCode CLI
 codex = "latest"       # OpenAI Codex CLI
 claude = "latest"      # Anthropic Claude Code
