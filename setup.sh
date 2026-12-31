@@ -87,12 +87,8 @@ elif [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
   (umask 077 && printf "export OP_SERVICE_ACCOUNT_TOKEN='%s'\n" "$OP_SERVICE_ACCOUNT_TOKEN" > "$SECRETS_FILE")
 fi
 
-if [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
-  log "Hydrating saved sessions via fnox + 1Password (no browser prompts)..."
-  mise run auth
-else
-  log "Skipped auth hydration. Run later anytime: mise run receive-token && mise run auth"
-fi
+log "Configuring T3 Code providers & hydrating saved sessions..."
+mise run auth
 
 # 7. Final check
 log "Verifying installed tools..."

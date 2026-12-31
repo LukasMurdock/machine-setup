@@ -164,9 +164,51 @@ function configureSshClient(sshDir) {
   return { mldsaActive: supportedKeys.has("ssh-mldsa87-p384"), kex: preferredKex[0] || "default" };
 }
 
+function ensureT3ProvidersEnabled() {
+  const t3SettingsPath = path.join(HOME, ".t3", "userdata", "settings.json");
+  let changed = false;
+  try {
+    fs.mkdirSync(path.dirname(t3SettingsPath), { recursive: true });
+    const cfg = fs.existsSync(t3SettingsPath) ? JSON.parse(fs.readFileSync(t3SettingsPath, "utf8")) : {};
+    cfg.providerInstances = cfg.providerInstances || {};
+    const desiredProviders = {
+      opencode: { driver: "opencode", displayName: "OpenCode", enabled: true },
+      pi: { driver: "pi", displayName: "Pi", enabled: true },
+      antigravity: { driver: "antigravity", displayName: "Antigravity", enabled: true },
+    };
+    for (const [id, spec] of Object.entries(desiredProviders)) {
+      if (!cfg.providerInstances[id]) {
+        cfg.providerInstances[id] = spec;
+        changed = true;
+      } else if (cfg.providerInstances[id].enabled === false) {
+        cfg.providerInstances[id].enabled = true;
+        changed = true;
+      }
+    }
+    if (changed) {
+      fs.writeFileSync(t3SettingsPath, JSON.stringify(cfg, null, 2) + "\n");
+      console.log("  enabled opencode, pi, and antigravity in ~/.t3/userdata/settings.json");
+    } else {
+      console.log("  providers already enabled in ~/.t3/userdata/settings.json");
+    }
+  } catch (err) {
+    console.error(`  warning updating ${t3SettingsPath}: ${err.message}`);
+  }
+  return changed;
+}
+
 function main() {
+  // Always enable installed T3 Code providers even if 1Password auth is skipped
+  console.log("==> T3 Code Providers");
+  const t3SettingsChanged = ensureT3ProvidersEnabled();
+  const t3Bin = resolveT3Bin();
+  const t3UseShell = IS_WIN && /\.(cmd|bat)$/i.test(t3Bin);
+
   const token = getServiceAccountToken();
   if (!token) {
+    if (t3SettingsChanged) {
+      spawnSync(t3Bin, ["service", "restart"], { encoding: "utf8", windowsHide: true, shell: t3UseShell });
+    }
     console.log("No OP_SERVICE_ACCOUNT_TOKEN set — skipping 1Password hydration.");
     console.log("Run anytime later: mise run receive-token && mise run auth");
     return;
@@ -364,20 +406,16 @@ function main() {
     }
   }
 
-  // 7. T3 Connect — non-blocking enrollment via `t3 connect --for <email>`
-  //    Installs/starts the T3 background service and files a host join request;
-  //    approve with 1 click on your signed-in Mac/phone (Account menu -> T3 Connect -> Add machine).
+  // 7. T3 Connect enrollment (`t3 connect --for <email>`)
   console.log("==> T3 Connect");
   const t3EmailRes = process.env.T3_CONNECT_EMAIL
     ? { ok: true, value: clean(process.env.T3_CONNECT_EMAIL) }
     : opRead("op://Dev-Bootstrap/T3/email", env);
   if (t3EmailRes.ok) {
-    const t3Bin = resolveT3Bin();
-    const useShell = IS_WIN && /\.(cmd|bat)$/i.test(t3Bin);
     const conn = spawnSync(t3Bin, ["connect", "--for", t3EmailRes.value], {
       encoding: "utf8",
       windowsHide: true,
-      shell: useShell,
+      shell: t3UseShell,
     });
     if (conn.error) {
       console.log(`  skipped (t3 CLI not found at ${t3Bin}: ${conn.error.message})`);
@@ -392,7 +430,18 @@ function main() {
   } else if (!t3EmailRes.notFound) {
     console.error(`  ERROR reading Dev-Bootstrap/T3/email: ${t3EmailRes.error}`);
   } else {
-    console.log("  skipped (add Dev-Bootstrap/T3 field 'email' to auto-enroll T3 Connect)");
+    console.log("  skipped T3 Connect (add Dev-Bootstrap/T3 field 'email' to auto-enroll)");
+  }
+
+  if (t3SettingsChanged) {
+    const restart = spawnSync(t3Bin, ["service", "restart"], {
+      encoding: "utf8",
+      windowsHide: true,
+      shell: t3UseShell,
+    });
+    if (restart.status === 0) {
+      console.log("  restarted t3 background service to load enabled providers");
+    }
   }
 
   console.log("\nDone! Zero browser prompts — launch T3 Code or any CLI directly.");

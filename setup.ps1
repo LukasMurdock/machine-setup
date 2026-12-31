@@ -245,12 +245,8 @@ if (-not $env:OP_SERVICE_ACCOUNT_TOKEN -and -not $env:SKIP_AUTH) {
   [Environment]::SetEnvironmentVariable('OP_SERVICE_ACCOUNT_TOKEN', $env:OP_SERVICE_ACCOUNT_TOKEN, 'User')
 }
 
-if ($env:OP_SERVICE_ACCOUNT_TOKEN) {
-  Write-Step 'Hydrating saved sessions via fnox + 1Password (no browser prompts)...'
-  mise run auth-win
-} else {
-  Write-Step 'Skipped auth hydration. Run later anytime: mise run receive-token; mise run auth-win'
-}
+Write-Step 'Configuring T3 Code providers & hydrating saved sessions...'
+mise run auth-win
 
 Write-Host @"
 
