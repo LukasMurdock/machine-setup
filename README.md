@@ -47,6 +47,20 @@ $env:SKIP_AUTH = "1"; irm https://raw.githubusercontent.com/LukasMurdock/machine
 
 ---
 
+## Connecting Machines with Rex + SSH + Tailscale
+
+- **Post-quantum dual-key SSH (zero `<384`-bit curves):**
+  - `ssh-mldsa87-p384` (ML-DSA-87 + NIST P-384 composite key — active automatically on OpenSSH 10.7+ via Homebrew `openssh` on macOS, and ready on Windows the day Win32-OpenSSH 10.7 ships)
+  - `ecdsa-sha2-nistp384` (NIST P-384 fallback for Windows `OpenSSH.Server` 9.x/10.4 today)
+  - PQ hybrid key exchange (`mlkem768x25519-sha256` / `sntrup761x25519-sha512`) enabled automatically in `~/.ssh/config`.
+- **Automatic Windows inbound SSH:** `setup.ps1` installs & starts Windows `OpenSSH.Server`, sets `pwsh.exe` as default shell, and writes [ssh/authorized_keys](ssh/authorized_keys) into both `~\.ssh\authorized_keys` and `C:\ProgramData\ssh\administrators_authorized_keys` (with locked-down `icacls` permissions) inside the same single UAC prompt as Rex Server.
+- **Connect from your Mac (or any hydrated machine):**
+  ```bash
+  rex hosts add win-pc ssh://<win-user>@<tailscale-hostname>
+  ```
+
+---
+
 ## Day-2 Commands
 
 | Action | Command |

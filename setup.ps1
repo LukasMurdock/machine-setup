@@ -79,22 +79,94 @@ mise bootstrap --adopt $Repo --update --yes
 if ($LASTEXITCODE -ne 0) { throw "mise bootstrap failed with exit $LASTEXITCODE" }
 Refresh-Path
 
-# 4b. Auto-install Rex Server via Superlogical's custom WinGet source (1 UAC prompt if not yet installed)
+# 4b. Auto-install Rex Server + Windows OpenSSH Server + authorized_keys (1 UAC prompt if needed)
+$repoAuthKeys = Join-Path $MiseDir 'ssh\authorized_keys'
+$pubKeys = @()
+if (Test-Path $repoAuthKeys) {
+  $pubKeys = Get-Content $repoAuthKeys | Where-Object { $_ -and -not $_.TrimStart().StartsWith('#') }
+}
+
+# Write public keys to user ~/.ssh/authorized_keys (non-elevated, for standard accounts)
+if ($pubKeys.Count -gt 0) {
+  $userAuthKeys = Join-Path $env:USERPROFILE '.ssh\authorized_keys'
+  foreach ($k in $pubKeys) { Add-LineIfMissing $userAuthKeys $k }
+}
+
 $rexInstalled = (Have-Cmd 'rex') -or [bool](winget list --id Superlogical.RexServer --exact 2>$null | Select-String 'Superlogical.RexServer')
-if (-not $rexInstalled) {
-  Write-Step 'Installing Rex Server (approve UAC prompt for custom WinGet source + MSI)...'
-  $rexCmd = "if (-not (winget source list --name rex 2>`$null | Select-String 'pkgs.superlogical.com')) { winget source add --name rex --arg https://pkgs.superlogical.com/rex/winget --type Microsoft.Rest --explicit }; winget install --id Superlogical.RexServer --exact --source rex --installer-type msi --accept-package-agreements --accept-source-agreements --disable-interactivity"
+$sshdSvc = Get-Service -Name 'sshd' -ErrorAction SilentlyContinue
+$sshdRunning = [bool]($sshdSvc -and $sshdSvc.Status -eq 'Running')
+$adminAuthKeys = 'C:\ProgramData\ssh\administrators_authorized_keys'
+$keysSynced = $true
+if ($pubKeys.Count -gt 0) {
+  if (-not (Test-Path $adminAuthKeys)) {
+    $keysSynced = $false
+  } else {
+    $existingAdmin = Get-Content $adminAuthKeys -Raw -ErrorAction SilentlyContinue
+    foreach ($k in $pubKeys) {
+      if ($existingAdmin -notlike "*$k*") { $keysSynced = $false }
+    }
+  }
+}
+
+if (-not $rexInstalled -or -not $sshdRunning -or -not $keysSynced) {
+  Write-Step 'Configuring Rex Server + Windows OpenSSH Server (approve 1 UAC prompt)...'
+  $elevScript = Join-Path $env:TEMP 'machine-setup-elevated.ps1'
+  $elevBody = @"
+`$ErrorActionPreference = 'Continue'
+# 1. Rex Server via Superlogical custom WinGet source
+if (-not (Get-Command rex -ErrorAction SilentlyContinue) -and -not (winget list --id Superlogical.RexServer --exact 2>`$null | Select-String 'Superlogical.RexServer')) {
+  if (-not (winget source list --name rex 2>`$null | Select-String 'pkgs.superlogical.com')) {
+    winget source add --name rex --arg https://pkgs.superlogical.com/rex/winget --type Microsoft.Rest --explicit
+  }
+  winget install --id Superlogical.RexServer --exact --source rex --installer-type msi --accept-package-agreements --accept-source-agreements --disable-interactivity
+}
+
+# 2. Windows OpenSSH Server (required for Rex remote ssh:// connections)
+if (-not (Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
+  Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+}
+Set-Service -Name sshd -StartupType Automatic
+Start-Service -Name sshd
+if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
+  New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
+} else {
+  Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' | Out-Null
+}
+
+# 3. Default SSH shell -> PowerShell 7 if installed
+`$pwshExe = 'C:\Program Files\PowerShell\7\pwsh.exe'
+if (Test-Path `$pwshExe) {
+  New-Item -Path 'HKLM:\SOFTWARE\OpenSSH' -Force | Out-Null
+  New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name 'DefaultShell' -Value `$pwshExe -PropertyType String -Force | Out-Null
+}
+
+# 4. Authorize SSH public keys for Admin accounts (Windows sshd requires strict ACLs)
+`$srcKeys = '$repoAuthKeys'
+`$dstKeys = 'C:\ProgramData\ssh\administrators_authorized_keys'
+if (Test-Path `$srcKeys) {
+  New-Item -ItemType Directory -Force (Split-Path -Parent `$dstKeys) | Out-Null
+  if (-not (Test-Path `$dstKeys)) { New-Item -ItemType File -Force `$dstKeys | Out-Null }
+  `$cur = Get-Content `$dstKeys -Raw -ErrorAction SilentlyContinue
+  Get-Content `$srcKeys | Where-Object { `$_ -and -not `$_.TrimStart().StartsWith('#') } | ForEach-Object {
+    if (`$cur -notlike "*`$_*") { Add-Content -Path `$dstKeys -Value `$_ }
+  }
+  icacls.exe `$dstKeys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+}
+"@
+  Set-Content -Path $elevScript -Value $elevBody -Encoding UTF8
   $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
   try {
     if ($isAdmin) {
-      Invoke-Expression $rexCmd
+      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $elevScript
     } else {
-      $proc = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $rexCmd)
-      if ($proc.ExitCode -ne 0) { Write-Host "Rex Server install exited with $($proc.ExitCode) (retry anytime via 'mise run install-rex-win')." }
+      $proc = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $elevScript)
+      if ($proc.ExitCode -ne 0) { Write-Host "Elevated Rex/SSH setup exited with $($proc.ExitCode)." }
     }
     Refresh-Path
   } catch {
-    Write-Host "Skipped Rex Server (UAC declined or failed; retry anytime via 'mise run install-rex-win')."
+    Write-Host "Skipped elevated Rex/SSH setup (UAC declined or failed)."
+  } finally {
+    Remove-Item $elevScript -Force -ErrorAction SilentlyContinue
   }
 }
 

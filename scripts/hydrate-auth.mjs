@@ -5,6 +5,7 @@
 //   - OpenCode (all accounts via `opencode auth import --standalone`)
 //   - Codex (~/.codex/auth.json)
 //   - Pi (~/.pi/agent/auth.json)
+//   - SSH dual keys (ssh-mldsa87-p384 + ecdsa-sha2-nistp384) & PQ-hybrid ~/.ssh/config
 //   - Tailscale (optional TAILSCALE_AUTHKEY)
 //   - Claude Code status (via CLAUDE_CODE_OAUTH_TOKEN)
 // Never prompts for interactive browser logins.
@@ -86,6 +87,58 @@ function writeSecretFile(targetPath, contents) {
   fs.mkdirSync(path.dirname(targetPath), { recursive: true, mode: 0o700 });
   fs.writeFileSync(targetPath, contents, { mode: 0o600 });
   if (!IS_WIN) fs.chmodSync(targetPath, 0o600);
+}
+
+function resolveSshBin() {
+  if (!IS_WIN && fs.existsSync("/opt/homebrew/bin/ssh")) return "/opt/homebrew/bin/ssh";
+  if (!IS_WIN && fs.existsSync("/usr/local/bin/ssh")) return "/usr/local/bin/ssh";
+  return IS_WIN ? "ssh.exe" : "ssh";
+}
+
+function configureSshClient(sshDir) {
+  const sshBin = resolveSshBin();
+  const keysRes = spawnSync(sshBin, ["-Q", "key"], { encoding: "utf8", windowsHide: true });
+  const kexRes = spawnSync(sshBin, ["-Q", "kex"], { encoding: "utf8", windowsHide: true });
+  const supportedKeys = new Set((keysRes.stdout || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
+  const supportedKex = new Set((kexRes.stdout || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
+
+  const idLines = [];
+  if (supportedKeys.has("ssh-mldsa87-p384") && fs.existsSync(path.join(sshDir, "id_mldsa87_p384"))) {
+    idLines.push("  IdentityFile ~/.ssh/id_mldsa87_p384");
+  }
+  if (fs.existsSync(path.join(sshDir, "id_ecdsa_p384"))) {
+    idLines.push("  IdentityFile ~/.ssh/id_ecdsa_p384");
+  }
+  if (idLines.length === 0) return;
+
+  const preferredKex = [
+    "mlkem768x25519-sha256",
+    "sntrup761x25519-sha512",
+    "sntrup761x25519-sha512@openssh.com",
+    "ecdh-sha2-nistp384",
+    "ecdh-sha2-nistp521",
+  ].filter((alg) => supportedKex.has(alg));
+
+  const begin = "# BEGIN machine-setup";
+  const end = "# END machine-setup";
+  const blockLines = [begin, "Host *", ...idLines];
+  if (preferredKex.length > 0) {
+    blockLines.push(`  KexAlgorithms ${preferredKex.join(",")}`);
+  }
+  blockLines.push("  AddKeysToAgent yes");
+  blockLines.push(end);
+  const block = blockLines.join("\n") + "\n";
+
+  const cfgPath = path.join(sshDir, "config");
+  let existing = fs.existsSync(cfgPath) ? fs.readFileSync(cfgPath, "utf8") : "";
+  const re = new RegExp(`${begin}[\\s\\S]*?${end}\\r?\\n?`, "m");
+  if (re.test(existing)) {
+    existing = existing.replace(re, block);
+  } else {
+    existing = existing.trimEnd() ? `${existing.trimEnd()}\n\n${block}` : block;
+  }
+  writeSecretFile(cfgPath, existing);
+  return { mldsaActive: supportedKeys.has("ssh-mldsa87-p384"), kex: preferredKex[0] || "default" };
 }
 
 function main() {
@@ -191,7 +244,61 @@ function main() {
     }
   }
 
-  // 5. Tailscale (only if Tailscale/auth-key is present in Dev-Bootstrap)
+  // 5. SSH dual keys (ML-DSA-87/P-384 + ECDSA P-384) & PQ-hybrid ~/.ssh/config
+  console.log("==> SSH (ML-DSA-87/P-384 + P-384)");
+  const sshDir = path.join(HOME, ".ssh");
+  const keySpecs = [
+    ["id_mldsa87_p384", "op://Dev-Bootstrap/SSH/mldsa87-p384-private", "op://Dev-Bootstrap/SSH/mldsa87-p384-public"],
+    ["id_ecdsa_p384", "op://Dev-Bootstrap/SSH/ecdsa-p384-private", "op://Dev-Bootstrap/SSH/ecdsa-p384-public"],
+  ];
+  for (const [name, privRef, pubRef] of keySpecs) {
+    const privPath = path.join(sshDir, name);
+    const pubPath = path.join(sshDir, `${name}.pub`);
+    if (!fs.existsSync(privPath)) {
+      const priv = opRead(privRef, env);
+      if (priv.ok) {
+        writeSecretFile(privPath, priv.value.endsWith("\n") ? priv.value : `${priv.value}\n`);
+        console.log(`  restored ~/.ssh/${name} from Dev-Bootstrap/SSH`);
+      } else if (!priv.notFound) {
+        console.error(`  ERROR reading ${privRef}: ${priv.error}`);
+      }
+    } else {
+      console.log(`  ~/.ssh/${name} already present`);
+    }
+    if (!fs.existsSync(pubPath)) {
+      const pub = opRead(pubRef, env);
+      if (pub.ok) {
+        writeSecretFile(pubPath, `${pub.value.trim()}\n`);
+      }
+    }
+  }
+  // Ensure repo public keys are authorized on Unix hosts too
+  const repoAuthKeys = path.join(MISE_DIR, "ssh", "authorized_keys");
+  if (!IS_WIN && fs.existsSync(repoAuthKeys)) {
+    const authKeysPath = path.join(sshDir, "authorized_keys");
+    let current = fs.existsSync(authKeysPath) ? fs.readFileSync(authKeysPath, "utf8") : "";
+    let added = 0;
+    for (const line of fs.readFileSync(repoAuthKeys, "utf8").split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t || t.startsWith("#")) continue;
+      if (!current.includes(t)) {
+        current = current.trimEnd() ? `${current.trimEnd()}\n${t}\n` : `${t}\n`;
+        added++;
+      }
+    }
+    if (added > 0) {
+      writeSecretFile(authKeysPath, current);
+      console.log(`  added ${added} public key(s) to ~/.ssh/authorized_keys`);
+    }
+  }
+  const sshCfg = configureSshClient(sshDir);
+  if (sshCfg) {
+    console.log(
+      `  configured ~/.ssh/config (mldsa87-p384=${sshCfg.mldsaActive ? "active" : "standby/P-384 fallback"}, kex=${sshCfg.kex})`
+    );
+  }
+
+  // 6. Tailscale (only if Tailscale/auth-key is present in Dev-Bootstrap)
   console.log("==> Tailscale");
   const tsBin = IS_WIN
     ? "tailscale"
