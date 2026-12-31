@@ -1,6 +1,6 @@
 # Ultra-Minimal Machine Setup (`mise bootstrap` + `fnox` + 1Password)
 
-Installs `node`, `fnox`, `op`, `opencode`, `codex`, `claude` (Claude Code), `agy` + Antigravity App, `pi` (`pi.dev`), **T3 Code**, **Rex** (`superlogical.com/rex`), and **Tailscale** on fresh **macOS** and **Windows** machines.
+Installs `node`, `fnox`, `op`, `opencode`, `codex`, `claude` (Claude Code), `agy` + Antigravity App, `pi` (`pi.dev`), **Google Chrome**, **T3 Code**, **Rex** (`superlogical.com/rex`), and **Tailscale** on fresh **macOS** and **Windows** machines.
 
 ---
 
