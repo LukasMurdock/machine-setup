@@ -1,4 +1,4 @@
-﻿# One-command fresh Windows setup for LukasMurdock/machine-setup
+# One-command fresh Windows setup for LukasMurdock/machine-setup
 # Compatible with built-in Windows PowerShell 5.1 and PowerShell 7+
 # Usage:
 #   irm https://raw.githubusercontent.com/LukasMurdock/machine-setup/main/setup.ps1 | iex
