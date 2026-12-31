@@ -126,12 +126,29 @@ if (-not (Get-Command rex -ErrorAction SilentlyContinue) -and -not (winget list 
 if (-not (Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
   Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
 }
-Set-Service -Name sshd -StartupType Automatic
-Start-Service -Name sshd
-if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
-  New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
-} else {
-  Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' | Out-Null
+`$sshDataDir = 'C:\ProgramData\ssh'
+`$sshBinDir  = 'C:\Windows\System32\OpenSSH'
+New-Item -ItemType Directory -Force `$sshDataDir | Out-Null
+
+# Fix strict ACLs on C:\ProgramData\ssh (Windows 11 inherited perms cause Start-Service sshd to fail)
+icacls.exe `$sshDataDir /inheritance:r /grant 'SYSTEM:(OI)(CI)F' /grant 'Administrators:(OI)(CI)F' /grant 'NT SERVICE\sshd:(OI)(CI)F' | Out-Null
+
+# Ensure sshd_config exists with strict ACLs
+`$sshdCfg = Join-Path `$sshDataDir 'sshd_config'
+`$defaultCfg = Join-Path `$sshBinDir 'sshd_config_default'
+if (-not (Test-Path `$sshdCfg) -and (Test-Path `$defaultCfg)) {
+  Copy-Item `$defaultCfg `$sshdCfg -Force
+}
+if (Test-Path `$sshdCfg) {
+  icacls.exe `$sshdCfg /inheritance:r /grant 'SYSTEM:F' /grant 'Administrators:F' /grant 'NT SERVICE\sshd:R' | Out-Null
+}
+
+# Generate host keys if missing and lock down their ACLs
+if (-not (Get-ChildItem `$sshDataDir -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue)) {
+  & (Join-Path `$sshBinDir 'ssh-keygen.exe') -A | Out-Null
+}
+Get-ChildItem `$sshDataDir -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue | ForEach-Object {
+  icacls.exe `$_.FullName /inheritance:r /grant 'SYSTEM:F' /grant 'Administrators:F' /grant 'NT SERVICE\sshd:R' | Out-Null
 }
 
 # 3. Default SSH shell -> PowerShell 7 if installed
@@ -145,13 +162,28 @@ if (Test-Path `$pwshExe) {
 `$srcKeys = '$repoAuthKeys'
 `$dstKeys = 'C:\ProgramData\ssh\administrators_authorized_keys'
 if (Test-Path `$srcKeys) {
-  New-Item -ItemType Directory -Force (Split-Path -Parent `$dstKeys) | Out-Null
   if (-not (Test-Path `$dstKeys)) { New-Item -ItemType File -Force `$dstKeys | Out-Null }
   `$cur = Get-Content `$dstKeys -Raw -ErrorAction SilentlyContinue
   Get-Content `$srcKeys | Where-Object { `$_ -and -not `$_.TrimStart().StartsWith('#') } | ForEach-Object {
     if (`$cur -notlike "*`$_*") { Add-Content -Path `$dstKeys -Value `$_ }
   }
   icacls.exe `$dstKeys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+}
+
+# 5. Start sshd & ensure firewall rule
+Set-Service -Name sshd -StartupType Automatic
+try {
+  Start-Service -Name sshd -ErrorAction Stop
+} catch {
+  Write-Host "Start-Service sshd failed: `$(`$_.Exception.Message)" -ForegroundColor Yellow
+  Write-Host 'Running sshd.exe -t to diagnose:' -ForegroundColor Yellow
+  & (Join-Path `$sshBinDir 'sshd.exe') -t
+  Start-Sleep -Seconds 6
+}
+if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
+  New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
+} else {
+  Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' | Out-Null
 }
 "@
   Set-Content -Path $elevScript -Value $elevBody -Encoding UTF8
