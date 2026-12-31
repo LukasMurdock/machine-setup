@@ -248,6 +248,9 @@ if (-not $env:OP_SERVICE_ACCOUNT_TOKEN -and -not $env:SKIP_AUTH) {
 Write-Step 'Configuring T3 Code providers & hydrating saved sessions...'
 mise run auth-win
 
+Write-Step 'Syncing AI prompts & skills (LukasMurdock/ai)...'
+try { mise run sync-ai } catch { Write-Host "Warning: sync-ai skipped ($($_.Exception.Message))." }
+
 Write-Host @"
 
 Setup complete! Next steps:

@@ -90,6 +90,9 @@ fi
 log "Configuring T3 Code providers & hydrating saved sessions..."
 mise run auth
 
+log "Syncing AI prompts & skills (LukasMurdock/ai)..."
+mise run sync-ai || true
+
 # 7. Final check
 log "Verifying installed tools..."
 mise run doctor

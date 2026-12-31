@@ -144,6 +144,10 @@ winget install --id Superlogical.RexServer --exact --source rex --installer-type
 description = "Diagnose and repair Windows OpenSSH Server (auto-elevates; installs Microsoft.OpenSSH.Preview 10.4 if built-in sshd fails)"
 run = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{{config_root}}/.config/mise/scripts/fix-ssh.ps1"'
 
+[tasks.sync-ai]
+description = "Sync LukasMurdock/ai prompts into global T3/agent skills (Codex, OpenCode, Claude, Pi, Antigravity) & seed VS Code config"
+run = 'node "{{config_root}}/.config/mise/scripts/sync-ai.mjs"'
+
 [tasks.doctor]
 description = "Verify every tool is installed and on PATH"
 run = '''
