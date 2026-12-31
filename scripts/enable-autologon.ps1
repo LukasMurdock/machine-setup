@@ -59,7 +59,7 @@ if ($env:SKIP_AUTOLOGON_GUI -eq '1') {
 $localUser = Get-LocalUser -Name $env:USERNAME -ErrorAction SilentlyContinue
 $hasBlankPassword = [bool]($localUser -and ($null -eq $localUser.PasswordLastSet))
 if ($hasBlankPassword) {
-  Write-Host "==> Detected blank local password for $env:USERNAME — configuring Winlogon AutoAdminLogon directly..." -ForegroundColor Cyan
+  Write-Host "==> Detected blank local password for $env:USERNAME - configuring Winlogon AutoAdminLogon directly..." -ForegroundColor Cyan
   $cmd = @"
 `$p = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 Set-ItemProperty -Path `$p -Name AutoAdminLogon -Value '1'

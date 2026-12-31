@@ -128,7 +128,7 @@ if (-not (Get-Command rex -ErrorAction SilentlyContinue) -and -not (Test-Path 'C
   winget install --id Superlogical.RexServer --exact --source rex --installer-type msi --accept-package-agreements --accept-source-agreements --disable-interactivity
 }
 
-# 2. Modern OpenSSH Server (Microsoft.OpenSSH.Preview 10.4) — avoids broken legacy System32 7.7/libcrypto mismatch
+# 2. Modern OpenSSH Server (Microsoft.OpenSSH.Preview 10.4) - avoids broken legacy System32 7.7/libcrypto mismatch
 `$pf = 'C:\Program Files\OpenSSH'
 if (-not (Test-Path "`$pf\sshd.exe")) {
   Stop-Service -Name sshd -Force -ErrorAction SilentlyContinue
@@ -294,6 +294,6 @@ Write-Host @"
 Setup complete! Next steps:
   1. Open a new PowerShell 7 (pwsh) window
   2. Sign into Chrome (Google account) & VS Code (Settings Sync)
-  3. Launch T3 Code — all authenticated CLIs are picked up automatically
+  3. Launch T3 Code - all authenticated CLIs are picked up automatically
   4. Optional (unattended reboot reconnect for T3 Connect): run 'mise run enable-autologon'
 "@ -ForegroundColor Green
