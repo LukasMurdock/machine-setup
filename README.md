@@ -26,7 +26,7 @@ curl https://mise.run | sh
 export PATH="$HOME/.local/bin:$PATH"
 
 # 2. Adopt this repo into ~/.config/mise and install everything
-mise bootstrap --adopt <your-github-user>/<your-repo>
+mise bootstrap --adopt LukasMurdock/machine-setup
 
 # 3. Copy fnox config + activate fnox in ~/.zshrc
 mkdir -p ~/.config/fnox && cp ~/.config/mise/fnox.toml ~/.config/fnox/config.toml
@@ -45,7 +45,7 @@ winget install -e --id Git.Git --accept-package-agreements --accept-source-agree
 irm https://mise.run/powershell | iex
 
 # 2. Open a NEW PowerShell window, then adopt & bootstrap everything
-mise bootstrap --adopt <your-github-user>/<your-repo>
+mise bootstrap --adopt LukasMurdock/machine-setup
 
 # 3. Copy fnox config + activate mise & fnox in PowerShell $PROFILE
 #    (mise_shell_activate handles zsh/bash/fish; PowerShell needs one line in $PROFILE)

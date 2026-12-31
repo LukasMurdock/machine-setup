@@ -1,5 +1,5 @@
 # Ultra-minimal cross-platform (macOS + Windows) workstation bootstrap
-# Drop this repo into ~/.config/mise (or run: mise bootstrap --adopt <user>/<repo>)
+# Drop this repo into ~/.config/mise (or run: mise bootstrap --adopt LukasMurdock/machine-setup)
 
 [bootstrap.mise_shell_activate]
 zsh = true
