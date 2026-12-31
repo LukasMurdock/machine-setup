@@ -7,6 +7,7 @@
 //   - Pi (~/.pi/agent/auth.json)
 //   - SSH dual keys (ssh-mldsa87-p384 + ecdsa-sha2-nistp384) & PQ-hybrid ~/.ssh/config
 //   - Tailscale (optional TAILSCALE_AUTHKEY)
+//   - T3 Connect (non-blocking `t3 connect --for <email>` + background service)
 //   - Claude Code status (via CLAUDE_CODE_OAUTH_TOKEN)
 // Never prompts for interactive browser logins.
 
@@ -93,6 +94,27 @@ function resolveSshBin() {
   if (!IS_WIN && fs.existsSync("/opt/homebrew/bin/ssh")) return "/opt/homebrew/bin/ssh";
   if (!IS_WIN && fs.existsSync("/usr/local/bin/ssh")) return "/usr/local/bin/ssh";
   return IS_WIN ? "ssh.exe" : "ssh";
+}
+
+function resolveT3Bin() {
+  const candidates = IS_WIN
+    ? [
+        path.join(HOME, ".local", "bin", "t3.cmd"),
+        path.join(HOME, ".local", "bin", "t3.exe"),
+        path.join(HOME, ".t3", "bin", "t3.cmd"),
+        path.join(HOME, ".t3", "bin", "t3.exe"),
+        "t3.cmd",
+        "t3.exe",
+      ]
+    : [path.join(HOME, ".local", "bin", "t3"), path.join(HOME, ".t3", "bin", "t3"), "t3"];
+  for (const c of candidates) {
+    if (path.isAbsolute(c)) {
+      if (fs.existsSync(c)) return c;
+    } else {
+      return c;
+    }
+  }
+  return "t3";
 }
 
 function configureSshClient(sshDir) {
@@ -339,6 +361,37 @@ function main() {
     } else {
       console.log("  skipped (add Tailscale/auth-key to Dev-Bootstrap for zero-click join)");
     }
+  }
+
+  // 7. T3 Connect — non-blocking enrollment via `t3 connect --for <email>`
+  //    Installs/starts the T3 background service and files a host join request;
+  //    approve with 1 click on your signed-in Mac/phone (Account menu -> T3 Connect -> Add machine).
+  console.log("==> T3 Connect");
+  const t3EmailRes = process.env.T3_CONNECT_EMAIL
+    ? { ok: true, value: clean(process.env.T3_CONNECT_EMAIL) }
+    : opRead("op://Dev-Bootstrap/T3/email", env);
+  if (t3EmailRes.ok) {
+    const t3Bin = resolveT3Bin();
+    const useShell = IS_WIN && /\.(cmd|bat)$/i.test(t3Bin);
+    const conn = spawnSync(t3Bin, ["connect", "--for", t3EmailRes.value], {
+      encoding: "utf8",
+      windowsHide: true,
+      shell: useShell,
+    });
+    if (conn.error) {
+      console.log(`  skipped (t3 CLI not found at ${t3Bin}: ${conn.error.message})`);
+    } else if (conn.status === 0) {
+      const out = (conn.stdout || conn.stderr || "").trim();
+      for (const line of out.split(/\r?\n/)) {
+        if (line.trim()) console.log(`  ${line}`);
+      }
+    } else {
+      console.error(`  t3 connect --for failed (${conn.status}): ${(conn.stderr || conn.stdout || "").trim()}`);
+    }
+  } else if (!t3EmailRes.notFound) {
+    console.error(`  ERROR reading Dev-Bootstrap/T3/email: ${t3EmailRes.error}`);
+  } else {
+    console.log("  skipped (add Dev-Bootstrap/T3 field 'email' to auto-enroll T3 Connect)");
   }
 
   console.log("\nDone! Zero browser prompts — launch T3 Code or any CLI directly.");

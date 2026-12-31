@@ -27,7 +27,7 @@ if ! xcrun --find git >/dev/null 2>&1; then
 fi
 
 # 2. Install mise if missing & put it on PATH for this session
-export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.t3/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:$PATH"
 if ! command -v mise >/dev/null 2>&1; then
   log "Installing mise..."
   curl -fsSL https://mise.run | sh
@@ -40,6 +40,12 @@ if [ -L "$HOME/.zshrc" ]; then
   mise bootstrap --adopt "$REPO" --update --yes --skip mise-shell-activate
 else
   mise bootstrap --adopt "$REPO" --update --yes
+fi
+
+# 3b. Ensure T3 Code CLI (`t3`) is installed for T3 Connect + background service
+if ! command -v t3 >/dev/null 2>&1; then
+  log "Installing T3 Code CLI (t3)..."
+  curl -fsSL https://t3.codes/install.sh | sh || echo "Warning: t3 CLI install failed (retry: curl -fsSL https://t3.codes/install.sh | sh)"
 fi
 
 # 4. Install global fnox config

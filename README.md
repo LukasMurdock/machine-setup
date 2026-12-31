@@ -31,9 +31,9 @@ $env:SKIP_AUTH = "1"; irm https://raw.githubusercontent.com/LukasMurdock/machine
 ---
 
 ## Remaining Manual Clicks (~60 seconds)
-1. Sign into **Chrome** (Google account) → syncs browser + makes `agy login` a 1-click Google OAuth approval.
-2. Sign into **VS Code** → pulls Settings Sync (extensions, keybindings, settings).
-3. Launch **T3 Code** → automatically picks up `opencode`, `claude`, `codex`, `pi`, and `agy`.
+1. **Approve T3 Connect on your Mac or phone** (Account menu → **T3 Connect** → verify code printed at the end of setup → **Add machine**) — zero T3 sign-in needed on the new machine, and the T3 background service is already running.
+2. Sign into **Chrome** (Google account) → syncs browser + makes `agy login` a 1-click Google OAuth approval.
+3. Sign into **VS Code** → pulls Settings Sync (extensions, keybindings, settings).
 
 ---
 
@@ -45,6 +45,7 @@ $env:SKIP_AUTH = "1"; irm https://raw.githubusercontent.com/LukasMurdock/machine
   - **Never expires (best):** Create a Tailscale **OAuth client** (`https://login.tailscale.com/admin/settings/oauth`, scope `Auth Keys: Write`, tag `tag:workstation` with `"tag:workstation": ["autogroup:admin"]` in ACL `tagOwners`) and save the `tskey-client-...` secret in `Dev-Bootstrap` → item `Tailscale` → field `auth-key` *(optional field `tags`, defaults to `tag:workstation`)*.
   - **Or 90-day quick key:** Save a reusable `tskey-auth-...` key in `Dev-Bootstrap/Tailscale` → `auth-key`.
   - On Windows, `hydrate-auth.mjs` automatically passes `--unattended` so Tailscale stays connected across reboots for remote Rex/SSH access.
+- **T3 Connect:** email stored in `Dev-Bootstrap` → item `T3` → field `email` (keeps your email out of this public repo; `hydrate-auth.mjs` automatically runs `t3 connect --for <email>` and installs/starts the T3 background service).
 - **Optional:** add `GitHub/mise-pat` (avoids 60 req/hr GitHub API limits).
 
 > **Subscription-safe by design:** `fnox.toml` never exports `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in your default shell, so Claude Code and Codex always use your subscription instead of billing API credits. JSON auth bundles live in `[profiles.bootstrap.secrets]` and are only fetched on demand during `mise run auth`.

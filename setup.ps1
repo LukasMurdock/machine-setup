@@ -27,6 +27,7 @@ function Refresh-Path {
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   $extra = @(
     (Join-Path $env:USERPROFILE '.local\bin'),
+    (Join-Path $env:USERPROFILE '.t3\bin'),
     (Join-Path $env:LOCALAPPDATA 'mise\shims'),
     'C:\Program Files\Git\cmd',
     'C:\Program Files\PowerShell\7'
@@ -167,6 +168,17 @@ if (Test-Path `$srcKeys) {
     Write-Host "Skipped elevated Rex/SSH setup (UAC declined or failed)."
   } finally {
     Remove-Item $elevScript -Force -ErrorAction SilentlyContinue
+  }
+}
+
+# 4c. Ensure T3 Code CLI (`t3`) is installed for T3 Connect + background service
+if (-not (Have-Cmd 't3')) {
+  Write-Step 'Installing T3 Code CLI (t3)...'
+  try {
+    Invoke-RestMethod https://t3.codes/install.ps1 | Invoke-Expression
+    Refresh-Path
+  } catch {
+    Write-Host "Warning: t3 CLI install failed (retry: irm https://t3.codes/install.ps1 | iex)."
   }
 }
 

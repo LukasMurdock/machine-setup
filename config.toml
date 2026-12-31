@@ -143,7 +143,7 @@ winget install --id Superlogical.RexServer --exact --source rex --installer-type
 [tasks.doctor]
 description = "Verify every tool is installed and on PATH"
 run = '''
-for cmd in node fnox op opencode codex claude agy pi rex tailscale; do
-  printf "%-10s -> %s\n" "$cmd" "$(command -v "$cmd" 2>/dev/null || echo MISSING)"
+for cmd in node fnox op cloudflared opencode codex claude agy pi rex tailscale t3; do
+  printf "%-12s -> %s\n" "$cmd" "$(command -v "$cmd" 2>/dev/null || echo MISSING)"
 done
 '''
