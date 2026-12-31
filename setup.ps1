@@ -94,26 +94,30 @@ foreach ($p in $profiles) {
   Add-LineIfMissing $p '(& fnox activate pwsh) | Out-String | Invoke-Expression'
 }
 
-# 7. Receive & verify OP_SERVICE_ACCOUNT_TOKEN (existing env, clipboard, or E2EE phone-QR tunnel)
+# 7. Optional: hydrate saved sessions via fnox + 1Password (never forces browser logins)
 if (-not $env:OP_SERVICE_ACCOUNT_TOKEN) {
   $saved = [Environment]::GetEnvironmentVariable('OP_SERVICE_ACCOUNT_TOKEN', 'User')
   if ($saved) { $env:OP_SERVICE_ACCOUNT_TOKEN = $saved }
 }
 
-if (-not $env:OP_SERVICE_ACCOUNT_TOKEN) {
-  Write-Step 'Setting up OP_SERVICE_ACCOUNT_TOKEN (clipboard or phone QR scan)...'
-  mise run receive-token
+if (-not $env:OP_SERVICE_ACCOUNT_TOKEN -and -not $env:SKIP_AUTH) {
+  Write-Step 'Optional: beam OP_SERVICE_ACCOUNT_TOKEN via QR scan (press Ctrl+C to skip)...'
+  try {
+    mise run receive-token
+  } catch {
+    Write-Host 'Skipped token handoff (run "mise run receive-token; mise run auth-win" anytime later).'
+  }
   $saved = [Environment]::GetEnvironmentVariable('OP_SERVICE_ACCOUNT_TOKEN', 'User')
   if ($saved) { $env:OP_SERVICE_ACCOUNT_TOKEN = $saved }
-} else {
+} elseif ($env:OP_SERVICE_ACCOUNT_TOKEN) {
   [Environment]::SetEnvironmentVariable('OP_SERVICE_ACCOUNT_TOKEN', $env:OP_SERVICE_ACCOUNT_TOKEN, 'User')
 }
 
 if ($env:OP_SERVICE_ACCOUNT_TOKEN) {
-  Write-Step 'Hydrating subscription sessions via fnox + 1Password...'
+  Write-Step 'Hydrating saved sessions via fnox + 1Password (no browser prompts)...'
   mise run auth-win
 } else {
-  Write-Step 'Skipped auth hydration (no OP_SERVICE_ACCOUNT_TOKEN). Run later: mise run receive-token; mise run auth-win'
+  Write-Step 'Skipped auth hydration. Run later anytime: mise run receive-token; mise run auth-win'
 }
 
 Write-Host @"

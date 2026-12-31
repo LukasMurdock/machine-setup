@@ -18,10 +18,15 @@ irm https://raw.githubusercontent.com/LukasMurdock/machine-setup/main/setup.ps1 
 
 Both scripts are **idempotent** (safe to re-run anytime), install `mise` automatically (no Homebrew needed on macOS), adopt this repo into `~/.config/mise`, wire up `fnox`, print a **one-time E2EE QR code** (via a temporary Cloudflare Quick Tunnel) so you can beam your `OP_SERVICE_ACCOUNT_TOKEN` straight from your iPhone's 1Password with zero typing, and hydrate your subscription logins.
 
-*Optional unattended pass-through:*
+*Skip auth completely (install software & CLIs only):*
 ```bash
-OP_SERVICE_ACCOUNT_TOKEN="ops_..." curl -fsSL https://raw.githubusercontent.com/LukasMurdock/machine-setup/main/setup.sh | sh
+SKIP_AUTH=1 curl -fsSL https://raw.githubusercontent.com/LukasMurdock/machine-setup/main/setup.sh | sh
 ```
+```powershell
+$env:SKIP_AUTH = "1"; irm https://raw.githubusercontent.com/LukasMurdock/machine-setup/main/setup.ps1 | iex
+```
+
+`mise run auth` / `auth-win` is **100% silent and never forces browser logins** — it restores whatever sessions exist in `Dev-Bootstrap` (`OpenCode`, `Codex`, `Pi`, `Claude`, `Tailscale`) and skips anything missing without interrupting setup.
 
 ---
 

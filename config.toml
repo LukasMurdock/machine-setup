@@ -43,7 +43,7 @@ description = "Receive OP_SERVICE_ACCOUNT_TOKEN via clipboard auto-sniff or E2EE
 run = 'node "{{config_root}}/.config/mise/scripts/receive-token.mjs"'
 
 [tasks.auth]
-description = "Hydrate subscription sessions from 1Password via fnox (macOS)"
+description = "Silently hydrate saved sessions from 1Password via fnox — never prompts for browser logins (macOS)"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -53,142 +53,143 @@ have_fnox_auth() {
 }
 
 if ! have_fnox_auth; then
-  echo "Tip: export OP_SERVICE_ACCOUNT_TOKEN='ops_...' first so fnox can pull Dev-Bootstrap secrets."
+  echo "No OP_SERVICE_ACCOUNT_TOKEN set — skipping 1Password hydration (run 'mise run receive-token && mise run auth' anytime)."
+  exit 0
 fi
 
 echo "==> OpenCode"
-if have_fnox_auth && bundle="$(fnox -P bootstrap get OPENCODE_AUTH_JSON 2>/dev/null)" && [ -n "$bundle" ]; then
+if bundle="$(fnox -P bootstrap get OPENCODE_AUTH_JSON 2>/dev/null)" && [ -n "$bundle" ]; then
   printf '%s' "$bundle" | opencode auth import
-  echo "opencode: restored accounts from Dev-Bootstrap"
+  echo "  restored OpenCode accounts from Dev-Bootstrap"
 else
-  opencode auth list || true
+  echo "  no OPENCODE_AUTH_JSON in Dev-Bootstrap (skipped)"
 fi
 
 echo "==> Claude Code"
-if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
-  echo "claude: using CLAUDE_CODE_OAUTH_TOKEN from fnox"
+if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || fnox get CLAUDE_CODE_OAUTH_TOKEN >/dev/null 2>&1; then
+  echo "  ready via CLAUDE_CODE_OAUTH_TOKEN (fnox)"
 elif claude auth status >/dev/null 2>&1; then
-  echo "claude: already signed in"
+  echo "  already signed in"
 else
-  claude auth login
+  echo "  not configured yet (optional: run 'claude auth login' or save 'claude setup-token' to Dev-Bootstrap/Claude)"
 fi
 
 echo "==> Codex"
-if ! codex login status >/dev/null 2>&1; then
-  if have_fnox_auth && codex_auth="$(fnox -P bootstrap get CODEX_AUTH_JSON 2>/dev/null)" && [ -n "$codex_auth" ]; then
-    mkdir -p "$HOME/.codex"
-    (umask 077 && printf '%s' "$codex_auth" > "$HOME/.codex/auth.json")
-    echo "codex: restored ~/.codex/auth.json from Dev-Bootstrap"
-  fi
+if codex login status >/dev/null 2>&1; then
+  echo "  already signed in"
+elif codex_auth="$(fnox -P bootstrap get CODEX_AUTH_JSON 2>/dev/null)" && [ -n "$codex_auth" ]; then
+  mkdir -p "$HOME/.codex"
+  (umask 077 && printf '%s' "$codex_auth" > "$HOME/.codex/auth.json")
+  echo "  restored ~/.codex/auth.json from Dev-Bootstrap"
+else
+  echo "  no CODEX_AUTH_JSON in Dev-Bootstrap (optional: run 'codex login' later)"
 fi
-codex login status >/dev/null 2>&1 || codex login
 
 echo "==> Pi (pi.dev)"
-if [ ! -s "$HOME/.pi/agent/auth.json" ] && have_fnox_auth; then
-  if pi_auth="$(fnox -P bootstrap get PI_AUTH_JSON 2>/dev/null)" && [ -n "$pi_auth" ]; then
-    mkdir -p "$HOME/.pi/agent"
-    (umask 077 && printf '%s' "$pi_auth" > "$HOME/.pi/agent/auth.json")
-    echo "pi: restored ~/.pi/agent/auth.json from Dev-Bootstrap"
-  fi
+if [ -s "$HOME/.pi/agent/auth.json" ]; then
+  echo "  ~/.pi/agent/auth.json already present"
+elif pi_auth="$(fnox -P bootstrap get PI_AUTH_JSON 2>/dev/null)" && [ -n "$pi_auth" ]; then
+  mkdir -p "$HOME/.pi/agent"
+  (umask 077 && printf '%s' "$pi_auth" > "$HOME/.pi/agent/auth.json")
+  echo "  restored ~/.pi/agent/auth.json from Dev-Bootstrap"
 else
-  echo "pi: ~/.pi/agent/auth.json present"
+  echo "  no PI_AUTH_JSON in Dev-Bootstrap (optional: run '/login' inside pi later)"
 fi
 
 echo "==> Tailscale"
 TS_BIN="$(command -v tailscale 2>/dev/null || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"
 if [ -x "$TS_BIN" ]; then
-  if ! "$TS_BIN" status >/dev/null 2>&1; then
-    ts_key=""
-    if have_fnox_auth; then
-      ts_key="$(fnox -P bootstrap get TAILSCALE_AUTHKEY 2>/dev/null || true)"
-    fi
-    if [ -n "$ts_key" ]; then
-      "$TS_BIN" up --auth-key="$ts_key"
-    else
-      echo "tailscale: not logged in — open Tailscale.app or run: $TS_BIN up"
-    fi
+  if "$TS_BIN" status >/dev/null 2>&1; then
+    echo "  connected"
+  elif ts_key="$(fnox -P bootstrap get TAILSCALE_AUTHKEY 2>/dev/null)" && [ -n "$ts_key" ]; then
+    "$TS_BIN" up --auth-key="$ts_key"
   else
-    echo "tailscale: connected"
+    echo "  skipped (sign in via Tailscale.app anytime)"
   fi
 fi
 
-echo "==> Antigravity (Google OAuth — sign into Chrome first for 1-click login)"
-agy login --status >/dev/null 2>&1 || agy login
-
-echo "Done! Launch T3 Code — it automatically picks up all authenticated CLIs."
+echo "Done! Zero browser prompts — sign into optional tools (agy/claude/codex) only when you need them."
 '''
 
 [tasks.auth-win]
-description = "Hydrate subscription sessions from 1Password via fnox (Windows PowerShell)"
+description = "Silently hydrate saved sessions from 1Password via fnox — never prompts for browser logins (Windows)"
 shell = "pwsh -NoProfile -Command"
 run = '''
 $ErrorActionPreference = 'Stop'
 $hasFnoxAuth = [bool]($env:OP_SERVICE_ACCOUNT_TOKEN -or $env:FNOX_OP_SERVICE_ACCOUNT_TOKEN)
 if (-not $hasFnoxAuth) {
-  Write-Host 'Tip: set $env:OP_SERVICE_ACCOUNT_TOKEN = "ops_..." first so fnox can pull Dev-Bootstrap secrets.'
+  Write-Host "No OP_SERVICE_ACCOUNT_TOKEN set - skipping 1Password hydration (run 'mise run receive-token; mise run auth-win' anytime)."
+  exit 0
 }
 
 Write-Host '==> OpenCode'
-if ($hasFnoxAuth) {
-  $bundle = fnox -P bootstrap get OPENCODE_AUTH_JSON 2>$null
-  if ($LASTEXITCODE -eq 0 -and $bundle) {
-    $bundle | opencode auth import
-    Write-Host 'opencode: restored accounts from Dev-Bootstrap'
-  }
+$bundle = fnox -P bootstrap get OPENCODE_AUTH_JSON 2>$null
+if ($LASTEXITCODE -eq 0 -and $bundle) {
+  $bundle | opencode auth import
+  Write-Host '  restored OpenCode accounts from Dev-Bootstrap'
+} else {
+  Write-Host '  no OPENCODE_AUTH_JSON in Dev-Bootstrap (skipped)'
 }
 
 Write-Host '==> Claude Code'
-if ($env:CLAUDE_CODE_OAUTH_TOKEN) {
-  Write-Host 'claude: using CLAUDE_CODE_OAUTH_TOKEN from fnox'
+$claudeTok = if ($env:CLAUDE_CODE_OAUTH_TOKEN) { $env:CLAUDE_CODE_OAUTH_TOKEN } else { fnox get CLAUDE_CODE_OAUTH_TOKEN 2>$null }
+if ($claudeTok) {
+  Write-Host '  ready via CLAUDE_CODE_OAUTH_TOKEN (fnox)'
 } else {
   claude auth status *> $null
-  if ($LASTEXITCODE -ne 0) { claude auth login }
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host '  already signed in'
+  } else {
+    Write-Host "  not configured yet (optional: run 'claude auth login' or save 'claude setup-token' to Dev-Bootstrap/Claude)"
+  }
 }
 
 Write-Host '==> Codex'
 codex login status *> $null
-if ($LASTEXITCODE -ne 0 -and $hasFnoxAuth) {
+if ($LASTEXITCODE -eq 0) {
+  Write-Host '  already signed in'
+} else {
   $codexAuth = fnox -P bootstrap get CODEX_AUTH_JSON 2>$null
   if ($LASTEXITCODE -eq 0 -and $codexAuth) {
     New-Item -ItemType Directory -Force "$env:USERPROFILE\.codex" | Out-Null
     [IO.File]::WriteAllText("$env:USERPROFILE\.codex\auth.json", $codexAuth)
-    Write-Host 'codex: restored ~/.codex/auth.json from Dev-Bootstrap'
+    Write-Host '  restored ~/.codex/auth.json from Dev-Bootstrap'
+  } else {
+    Write-Host "  no CODEX_AUTH_JSON in Dev-Bootstrap (optional: run 'codex login' later)"
   }
 }
-codex login status *> $null
-if ($LASTEXITCODE -ne 0) { codex login }
 
 Write-Host '==> Pi (pi.dev)'
 $piAuthPath = "$env:USERPROFILE\.pi\agent\auth.json"
-if (-not (Test-Path $piAuthPath) -and $hasFnoxAuth) {
+if (Test-Path $piAuthPath) {
+  Write-Host '  ~/.pi/agent/auth.json already present'
+} else {
   $piAuth = fnox -P bootstrap get PI_AUTH_JSON 2>$null
   if ($LASTEXITCODE -eq 0 -and $piAuth) {
     New-Item -ItemType Directory -Force "$env:USERPROFILE\.pi\agent" | Out-Null
     [IO.File]::WriteAllText($piAuthPath, $piAuth)
-    Write-Host 'pi: restored ~/.pi/agent/auth.json from Dev-Bootstrap'
+    Write-Host '  restored ~/.pi/agent/auth.json from Dev-Bootstrap'
+  } else {
+    Write-Host "  no PI_AUTH_JSON in Dev-Bootstrap (optional: run '/login' inside pi later)"
   }
 }
 
 Write-Host '==> Tailscale'
 if (Get-Command tailscale -ErrorAction SilentlyContinue) {
   tailscale status *> $null
-  if ($LASTEXITCODE -ne 0) {
-    $tsKey = if ($hasFnoxAuth) { fnox -P bootstrap get TAILSCALE_AUTHKEY 2>$null } else { $null }
-    if ($tsKey) {
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host '  connected'
+  } else {
+    $tsKey = fnox -P bootstrap get TAILSCALE_AUTHKEY 2>$null
+    if ($LASTEXITCODE -eq 0 -and $tsKey) {
       tailscale up --auth-key="$tsKey"
     } else {
-      Write-Host 'tailscale: not logged in — open Tailscale or run: tailscale up'
+      Write-Host '  skipped (sign in via Tailscale anytime)'
     }
-  } else {
-    Write-Host 'tailscale: connected'
   }
 }
 
-Write-Host '==> Antigravity (Google OAuth — sign into Chrome first for 1-click login)'
-agy login --status *> $null
-if ($LASTEXITCODE -ne 0) { agy login }
-
-Write-Host 'Done! Launch T3 Code — it automatically picks up all authenticated CLIs.'
+Write-Host 'Done! Zero browser prompts - sign into optional tools (agy/claude/codex) only when you need them.'
 '''
 
 [tasks.auth-backup]

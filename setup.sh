@@ -64,28 +64,28 @@ append_if_missing '[ -f "$HOME/.config/mise/secrets.env" ] && . "$HOME/.config/m
 append_if_missing 'eval "$(mise activate zsh)"' "$ZSHRC"
 append_if_missing 'eval "$(fnox activate zsh)"' "$ZSHRC"
 
-# 6. Receive & verify OP_SERVICE_ACCOUNT_TOKEN (existing env, clipboard, or E2EE phone-QR tunnel)
+# 6. Optional: hydrate saved sessions via fnox + 1Password (never forces browser logins)
 if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ -f "$SECRETS_FILE" ]; then
   # shellcheck disable=SC1090
   . "$SECRETS_FILE"
 fi
 
-if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
-  log "Setting up OP_SERVICE_ACCOUNT_TOKEN (clipboard or phone QR scan)..."
+if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ -z "${SKIP_AUTH:-}" ]; then
+  log "Optional: beam OP_SERVICE_ACCOUNT_TOKEN via QR scan (press Ctrl+C to skip)..."
   mise run receive-token || true
   if [ -f "$SECRETS_FILE" ]; then
     # shellcheck disable=SC1090
     . "$SECRETS_FILE"
   fi
-else
+elif [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
   (umask 077 && printf "export OP_SERVICE_ACCOUNT_TOKEN='%s'\n" "$OP_SERVICE_ACCOUNT_TOKEN" > "$SECRETS_FILE")
 fi
 
 if [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
-  log "Hydrating subscription sessions via fnox + 1Password..."
+  log "Hydrating saved sessions via fnox + 1Password (no browser prompts)..."
   mise run auth
 else
-  log "Skipped auth hydration (no OP_SERVICE_ACCOUNT_TOKEN). Run later: mise run receive-token && mise run auth"
+  log "Skipped auth hydration. Run later anytime: mise run receive-token && mise run auth"
 fi
 
 # 7. Final check
