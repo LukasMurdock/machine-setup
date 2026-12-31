@@ -17,6 +17,7 @@ vault = "Dev-Bootstrap"
 [secrets]
 MISE_GITHUB_TOKEN       = { provider = "op", value = "GitHub/mise-pat", if_missing = "ignore" }
 CLAUDE_CODE_OAUTH_TOKEN = { provider = "op", value = "Claude/oauth-token", if_missing = "ignore" }
+OPENCODE_API_KEY        = { provider = "op", value = "OpenCode/api-key", if_missing = "ignore" }
 
 # ── Bootstrap profile (fetched on demand ONLY during `mise run auth`) ───────
 # Keeps JSON auth bundles out of your normal shell environment.
