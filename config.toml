@@ -29,6 +29,7 @@ pi = "latest"          # pi.dev coding agent
 
 # Windows (requires winget, built into Windows 11)
 "winget:Git.Git" = { version = "latest", os = ["windows"] }
+"winget:Microsoft.PowerShell" = { version = "latest", os = ["windows"] }
 "winget:Google.Chrome" = { version = "latest", os = ["windows"] }
 "winget:Microsoft.VisualStudioCode" = { version = "latest", os = ["windows"] }
 "winget:T3Tools.T3Code" = { version = "latest", os = ["windows"] }
