@@ -10,6 +10,7 @@ bash = true
 node = "24"                  # required by pi (>=22.19) and JS tooling
 "github:jdx/fnox" = "latest" # jdx secret manager (use github: directly; packslip has <24h single-release issue)
 op = "latest"                # 1Password CLI (used under the hood by fnox)
+cloudflared = "latest"       # temporary Quick Tunnel for 0-typing phone-QR token handoff
 opencode = "latest"    # OpenCode CLI
 codex = "latest"       # OpenAI Codex CLI
 claude = "latest"      # Anthropic Claude Code
@@ -36,7 +37,11 @@ pi = "latest"          # pi.dev coding agent
 "winget:Google.Antigravity" = { version = "latest", os = ["windows"] }
 "winget:Tailscale.Tailscale" = { version = "latest", os = ["windows"] }
 
-# ── 3. Tasks: subscription-first auth, backup & health check ────────────────
+# ── 3. Tasks: token handoff, subscription-first auth, backup & health check ──
+[tasks.receive-token]
+description = "Receive OP_SERVICE_ACCOUNT_TOKEN via clipboard auto-sniff or E2EE phone-QR Cloudflare Quick Tunnel"
+run = 'node "{{config_root}}/.config/mise/scripts/receive-token.mjs"'
+
 [tasks.auth]
 description = "Hydrate subscription sessions from 1Password via fnox (macOS)"
 run = '''

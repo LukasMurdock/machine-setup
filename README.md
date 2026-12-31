@@ -16,7 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/LukasMurdock/machine-setup/main/set
 irm https://raw.githubusercontent.com/LukasMurdock/machine-setup/main/setup.ps1 | iex
 ```
 
-Both scripts are **idempotent** (safe to re-run anytime), install `mise` automatically (no Homebrew needed on macOS), adopt this repo into `~/.config/mise`, wire up `fnox`, prompt once for your read-only `OP_SERVICE_ACCOUNT_TOKEN` (from `Personal → 1Password Service Account — Dev-Bootstrap`), and hydrate your subscription logins.
+Both scripts are **idempotent** (safe to re-run anytime), install `mise` automatically (no Homebrew needed on macOS), adopt this repo into `~/.config/mise`, wire up `fnox`, print a **one-time E2EE QR code** (via a temporary Cloudflare Quick Tunnel) so you can beam your `OP_SERVICE_ACCOUNT_TOKEN` straight from your iPhone's 1Password with zero typing, and hydrate your subscription logins.
 
 *Optional unattended pass-through:*
 ```bash
@@ -49,6 +49,7 @@ OP_SERVICE_ACCOUNT_TOKEN="ops_..." curl -fsSL https://raw.githubusercontent.com/
 |---|---|
 | Preview what bootstrap would change | `mise bootstrap --dry-run` |
 | Re-sync everything after editing `config.toml` | `mise bootstrap --update` |
+| Beam `OP_SERVICE_ACCOUNT_TOKEN` from phone (QR) or clipboard | `mise run receive-token` |
 | Refresh `Dev-Bootstrap` with latest local auth bundles | `mise run auth-backup` |
 | Re-hydrate logins on a machine | `mise run auth` *(macOS)* / `mise run auth-win` *(Windows)* |
 | Upgrade all CLIs & Node | `mise upgrade` |

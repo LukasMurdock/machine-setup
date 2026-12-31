@@ -7,6 +7,7 @@
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = 'LukasMurdock/machine-setup'
@@ -93,32 +94,26 @@ foreach ($p in $profiles) {
   Add-LineIfMissing $p '(& fnox activate pwsh) | Out-String | Invoke-Expression'
 }
 
-# 7. Optional 1Password Service Account token (env var, saved User env, or secure prompt)
+# 7. Receive & verify OP_SERVICE_ACCOUNT_TOKEN (existing env, clipboard, or E2EE phone-QR tunnel)
 if (-not $env:OP_SERVICE_ACCOUNT_TOKEN) {
   $saved = [Environment]::GetEnvironmentVariable('OP_SERVICE_ACCOUNT_TOKEN', 'User')
   if ($saved) { $env:OP_SERVICE_ACCOUNT_TOKEN = $saved }
 }
 
 if (-not $env:OP_SERVICE_ACCOUNT_TOKEN) {
-  try {
-    $sec = Read-Host -Prompt "`nPaste OP_SERVICE_ACCOUNT_TOKEN for Dev-Bootstrap (or press Enter to skip)" -AsSecureString
-    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-    $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
-    if ($plain) {
-      $env:OP_SERVICE_ACCOUNT_TOKEN = $plain
-    }
-  } catch {
-    # Non-interactive host; continue cleanly
-  }
+  Write-Step 'Setting up OP_SERVICE_ACCOUNT_TOKEN (clipboard or phone QR scan)...'
+  mise run receive-token
+  $saved = [Environment]::GetEnvironmentVariable('OP_SERVICE_ACCOUNT_TOKEN', 'User')
+  if ($saved) { $env:OP_SERVICE_ACCOUNT_TOKEN = $saved }
+} else {
+  [Environment]::SetEnvironmentVariable('OP_SERVICE_ACCOUNT_TOKEN', $env:OP_SERVICE_ACCOUNT_TOKEN, 'User')
 }
 
 if ($env:OP_SERVICE_ACCOUNT_TOKEN) {
-  [Environment]::SetEnvironmentVariable('OP_SERVICE_ACCOUNT_TOKEN', $env:OP_SERVICE_ACCOUNT_TOKEN, 'User')
   Write-Step 'Hydrating subscription sessions via fnox + 1Password...'
   mise run auth-win
 } else {
-  Write-Step 'Skipped auth hydration (no OP_SERVICE_ACCOUNT_TOKEN). Set it later and run: mise run auth-win'
+  Write-Step 'Skipped auth hydration (no OP_SERVICE_ACCOUNT_TOKEN). Run later: mise run receive-token; mise run auth-win'
 }
 
 Write-Host @"

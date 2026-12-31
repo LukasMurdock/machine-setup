@@ -64,30 +64,28 @@ append_if_missing '[ -f "$HOME/.config/mise/secrets.env" ] && . "$HOME/.config/m
 append_if_missing 'eval "$(mise activate zsh)"' "$ZSHRC"
 append_if_missing 'eval "$(fnox activate zsh)"' "$ZSHRC"
 
-# 6. Optional 1Password Service Account token (env var, existing secrets.env, or prompt)
+# 6. Receive & verify OP_SERVICE_ACCOUNT_TOKEN (existing env, clipboard, or E2EE phone-QR tunnel)
 if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ -f "$SECRETS_FILE" ]; then
   # shellcheck disable=SC1090
   . "$SECRETS_FILE"
 fi
 
-if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ -r /dev/tty ]; then
-  printf '\nPaste OP_SERVICE_ACCOUNT_TOKEN for Dev-Bootstrap (or press Enter to skip): ' > /dev/tty
-  stty -echo < /dev/tty 2>/dev/null || true
-  IFS= read -r token < /dev/tty || token=""
-  stty echo < /dev/tty 2>/dev/null || true
-  printf '\n' > /dev/tty
-  if [ -n "$token" ]; then
-    OP_SERVICE_ACCOUNT_TOKEN="$token"
-    export OP_SERVICE_ACCOUNT_TOKEN
+if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+  log "Setting up OP_SERVICE_ACCOUNT_TOKEN (clipboard or phone QR scan)..."
+  mise run receive-token || true
+  if [ -f "$SECRETS_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$SECRETS_FILE"
   fi
+else
+  (umask 077 && printf "export OP_SERVICE_ACCOUNT_TOKEN='%s'\n" "$OP_SERVICE_ACCOUNT_TOKEN" > "$SECRETS_FILE")
 fi
 
 if [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
-  (umask 077 && printf "export OP_SERVICE_ACCOUNT_TOKEN='%s'\n" "$OP_SERVICE_ACCOUNT_TOKEN" > "$SECRETS_FILE")
   log "Hydrating subscription sessions via fnox + 1Password..."
   mise run auth
 else
-  log "Skipped auth hydration (no OP_SERVICE_ACCOUNT_TOKEN). Run later: export OP_SERVICE_ACCOUNT_TOKEN='ops_...' && mise run auth"
+  log "Skipped auth hydration (no OP_SERVICE_ACCOUNT_TOKEN). Run later: mise run receive-token && mise run auth"
 fi
 
 # 7. Final check
