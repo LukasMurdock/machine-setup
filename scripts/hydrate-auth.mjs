@@ -298,10 +298,13 @@ function main() {
     );
   }
 
-  // 6. Tailscale (only if Tailscale/auth-key is present in Dev-Bootstrap)
+  // 6. Tailscale — supports both non-expiring OAuth client secrets (tskey-client-...)
+  //    and reusable auth keys (tskey-auth-...) stored in Dev-Bootstrap/Tailscale (field: auth-key)
   console.log("==> Tailscale");
   const tsBin = IS_WIN
-    ? "tailscale"
+    ? fs.existsSync("C:\\Program Files\\Tailscale\\tailscale.exe")
+      ? "C:\\Program Files\\Tailscale\\tailscale.exe"
+      : "tailscale"
     : fs.existsSync("/Applications/Tailscale.app/Contents/MacOS/Tailscale")
       ? "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
       : "tailscale";
@@ -311,14 +314,30 @@ function main() {
   } else {
     const tsKey = opRead("op://Dev-Bootstrap/Tailscale/auth-key", env);
     if (tsKey.ok) {
-      const up = spawnSync(tsBin, ["up", `--auth-key=${tsKey.value}`], {
+      let authKey = tsKey.value;
+      const args = ["up"];
+      if (authKey.startsWith("tskey-client-")) {
+        // Non-expiring OAuth client secret requires --advertise-tags and ?ephemeral=false
+        if (!authKey.includes("?")) authKey += "?ephemeral=false&preauthorized=true";
+        const tagRes = opRead("op://Dev-Bootstrap/Tailscale/tags", env);
+        const tags = tagRes.ok ? tagRes.value : "tag:workstation";
+        args.push(`--advertise-tags=${tags}`);
+      }
+      args.push(`--auth-key=${authKey}`);
+      if (IS_WIN) args.push("--unattended");
+      const up = spawnSync(tsBin, args, {
         encoding: "utf8",
         windowsHide: true,
       });
-      if (up.status === 0) console.log("  connected via TAILSCALE_AUTHKEY");
-      else console.log(`  tailscale up skipped (${(up.stderr || up.stdout || "").trim()})`);
+      if (up.status === 0) {
+        console.log(`  connected via Dev-Bootstrap/Tailscale${IS_WIN ? " (unattended mode)" : ""}`);
+      } else {
+        console.error(`  tailscale up failed (${up.status}): ${(up.stderr || up.stdout || "").trim()}`);
+      }
+    } else if (!tsKey.notFound) {
+      console.error(`  ERROR reading Dev-Bootstrap/Tailscale/auth-key: ${tsKey.error}`);
     } else {
-      console.log("  skipped (sign in via Tailscale app anytime)");
+      console.log("  skipped (add Tailscale/auth-key to Dev-Bootstrap for zero-click join)");
     }
   }
 

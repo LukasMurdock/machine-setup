@@ -41,7 +41,11 @@ $env:SKIP_AUTH = "1"; irm https://raw.githubusercontent.com/LukasMurdock/machine
 
 - **OpenCode, Codex, Pi:** run `mise run auth-backup` (uses interactive Touch ID to update `Dev-Bootstrap`; Service Account stays read-only).
 - **Claude Max/Pro:** run `claude setup-token` once to mint a 1-year subscription OAuth token and save it in `Dev-Bootstrap` → item `Claude` → field `oauth-token` (loaded automatically as `CLAUDE_CODE_OAUTH_TOKEN`).
-- **Optional:** add `Tailscale/auth-key` (reusable auth key for unattended `tailscale up`) and `GitHub/mise-pat` (avoids 60 req/hr GitHub API limits).
+- **Optional (zero-click Tailscale join — recommended):**
+  - **Never expires (best):** Create a Tailscale **OAuth client** (`https://login.tailscale.com/admin/settings/oauth`, scope `Auth Keys: Write`, tag `tag:workstation` with `"tag:workstation": ["autogroup:admin"]` in ACL `tagOwners`) and save the `tskey-client-...` secret in `Dev-Bootstrap` → item `Tailscale` → field `auth-key` *(optional field `tags`, defaults to `tag:workstation`)*.
+  - **Or 90-day quick key:** Save a reusable `tskey-auth-...` key in `Dev-Bootstrap/Tailscale` → `auth-key`.
+  - On Windows, `hydrate-auth.mjs` automatically passes `--unattended` so Tailscale stays connected across reboots for remote Rex/SSH access.
+- **Optional:** add `GitHub/mise-pat` (avoids 60 req/hr GitHub API limits).
 
 > **Subscription-safe by design:** `fnox.toml` never exports `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in your default shell, so Claude Code and Codex always use your subscription instead of billing API credits. JSON auth bundles live in `[profiles.bootstrap.secrets]` and are only fetched on demand during `mise run auth`.
 
