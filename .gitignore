@@ -1,0 +1,9 @@
+.DS_Store
+.env
+.env.*
+*.local.toml
+fnox.local.toml
+mise.local.toml
+age.txt
+*.key
+*.pem

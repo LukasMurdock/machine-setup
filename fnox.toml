@@ -1,0 +1,30 @@
+# Global fnox config
+# Place at:
+#   macOS:   ~/.config/fnox/config.toml
+#   Windows: %USERPROFILE%\AppData\Local\fnox\config.toml
+#
+# Auth: set OP_SERVICE_ACCOUNT_TOKEN (read-only access to a dedicated "Dev-Bootstrap" vault)
+#   macOS:   export OP_SERVICE_ACCOUNT_TOKEN="ops_..."
+#   Windows: [Environment]::SetEnvironmentVariable("OP_SERVICE_ACCOUNT_TOKEN", "ops_...", "User")
+
+[providers.op]
+type = "1password"
+vault = "Dev-Bootstrap"
+
+# ── Default profile: SAFE FOR SUBSCRIPTIONS (Claude Pro/Max, ChatGPT Plus/Pro) ──
+# Does NOT export ANTHROPIC_API_KEY / OPENAI_API_KEY globally, because setting
+# those causes `claude` / `codex` to bill pay-as-you-go API instead of your plan.
+[secrets]
+MISE_GITHUB_TOKEN = { provider = "op", value = "GitHub/mise-pat", if_missing = "warn" }
+OPENCODE_API_KEY  = { provider = "op", value = "OpenCode/api-key", if_missing = "warn" }
+GEMINI_API_KEY    = { provider = "op", value = "Google/gemini-api-key", if_missing = "warn" }
+
+# Optional: store output of `opencode auth export` in a 1Password Secure Note
+# so `mise run auth` can restore all OpenCode provider logins with `opencode auth import`
+OPENCODE_AUTH_JSON = { provider = "op", value = "OpenCode/auth-export-json", if_missing = "ignore" }
+
+# ── API-only profile: use via `fnox -P api exec -- pi` or `fnox -P api exec -- claude` ──
+# Keeps API keys one command away (or make this your default if you don't use subscriptions).
+[profiles.api.secrets]
+ANTHROPIC_API_KEY = { provider = "op", value = "Anthropic/api-key" }
+OPENAI_API_KEY    = { provider = "op", value = "OpenAI/api-key" }

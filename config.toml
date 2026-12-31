@@ -1,0 +1,103 @@
+# Ultra-minimal cross-platform (macOS + Windows) workstation bootstrap
+# Drop this repo into ~/.config/mise (or run: mise bootstrap --adopt <user>/<repo>)
+
+[bootstrap.mise_shell_activate]
+zsh = true
+bash = true
+
+# ── 1. Cross-platform CLIs & runtimes (macOS + Windows x64/arm64) ───────────
+[tools]
+node = "24"            # required by pi (>=22.19) and JS tooling
+fnox = "latest"        # jdx secret manager (pairs with mise + 1Password)
+op = "latest"          # 1Password CLI (used under the hood by fnox)
+opencode = "latest"    # OpenCode CLI
+codex = "latest"       # OpenAI Codex CLI
+claude = "latest"      # Anthropic Claude Code
+agy = "latest"         # Google Antigravity CLI
+pi = "latest"          # pi.dev coding agent
+
+# ── 2. GUI / OS packages (auto-skipped on non-matching OS) ──────────────────
+# Note: mise's `brew-cask:` manager works on macOS even WITHOUT Homebrew installed.
+[bootstrap.packages]
+# macOS
+"brew-cask:t3-code" = { version = "latest", os = ["macos"] }
+"brew-cask:antigravity" = { version = "latest", os = ["macos"] }
+
+# Windows (requires winget, built into Windows 11)
+"winget:Git.Git" = { version = "latest", os = ["windows"] }
+"winget:T3Tools.T3Code" = { version = "latest", os = ["windows"] }
+"winget:Google.Antigravity" = { version = "latest", os = ["windows"] }
+
+# ── 3. Tasks: one-command auth & health check ───────────────────────────────
+[tasks.auth]
+description = "Authenticate all AI CLIs (fnox/1P for API keys + OAuth check for browser logins)"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "==> Checking fnox / 1Password connection..."
+if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ -z "${FNOX_OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+  echo "Tip: export OP_SERVICE_ACCOUNT_TOKEN=ops_... (or unlock 1Password app) so fnox can pull API keys."
+else
+  fnox check || true
+fi
+
+echo "==> Checking OAuth-based CLIs (only prompts if not already signed in)..."
+agy login --status >/dev/null 2>&1 || agy login
+claude auth status >/dev/null 2>&1 || claude auth login
+codex login status >/dev/null 2>&1 || codex login
+
+echo "==> Checking OpenCode credentials..."
+if [ -n "${OPENCODE_API_KEY:-}" ]; then
+  echo "opencode: using OPENCODE_API_KEY from env/fnox"
+elif fnox get OPENCODE_AUTH_JSON >/dev/null 2>&1; then
+  fnox get OPENCODE_AUTH_JSON | opencode auth import
+  echo "opencode: imported auth bundle from 1Password via fnox"
+else
+  opencode auth list
+fi
+
+echo "Done! Launch T3 Code — it automatically picks up all authenticated CLIs."
+"""
+
+[tasks.auth-win]
+description = "Windows PowerShell equivalent of `mise run auth`"
+shell = "pwsh -NoProfile -Command"
+run = """
+$ErrorActionPreference = 'Stop'
+
+Write-Host '==> Checking fnox / 1Password connection...'
+if (-not $env:OP_SERVICE_ACCOUNT_TOKEN -and -not $env:FNOX_OP_SERVICE_ACCOUNT_TOKEN) {
+  Write-Host 'Tip: $env:OP_SERVICE_ACCOUNT_TOKEN = "ops_..." so fnox can pull API keys.'
+} else {
+  fnox check
+}
+
+Write-Host '==> Checking OAuth-based CLIs (only prompts if not already signed in)...'
+agy login --status 2>$null; if ($LASTEXITCODE -ne 0) { agy login }
+claude auth status 2>$null; if ($LASTEXITCODE -ne 0) { claude auth login }
+codex login status 2>$null; if ($LASTEXITCODE -ne 0) { codex login }
+
+Write-Host '==> Checking OpenCode credentials...'
+if ($env:OPENCODE_API_KEY) {
+  Write-Host 'opencode: using OPENCODE_API_KEY from env/fnox'
+} else {
+  $bundle = fnox get OPENCODE_AUTH_JSON 2>$null
+  if ($LASTEXITCODE -eq 0 -and $bundle) {
+    $bundle | opencode auth import
+    Write-Host 'opencode: imported auth bundle from 1Password via fnox'
+  } else {
+    opencode auth list
+  }
+}
+
+Write-Host 'Done! Launch T3 Code — it automatically picks up all authenticated CLIs.'
+"""
+
+[tasks.doctor]
+description = "Verify every tool is installed and on PATH"
+run = """
+for cmd in node fnox op opencode codex claude agy pi; do
+  printf "%-10s -> %s\n" "$cmd" "$(command -v "$cmd" 2>/dev/null || echo MISSING)"
+done
+"""
