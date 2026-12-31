@@ -140,6 +140,41 @@ if (-not (winget source list --name rex 2>$null | Select-String 'pkgs.superlogic
 winget install --id Superlogical.RexServer --exact --source rex --installer-type msi --accept-package-agreements --accept-source-agreements
 '''
 
+[tasks.fix-ssh]
+description = "Diagnose and repair Windows OpenSSH Server (auto-elevates; installs Microsoft.OpenSSH.Preview 10.4 if built-in sshd fails)"
+shell = "pwsh -NoProfile -Command"
+run = '''
+$s = Join-Path $env:TEMP 'machine-setup-fix-ssh.ps1'
+@'
+$ErrorActionPreference = 'Continue'
+Write-Host '=== Current sshd service ===' -ForegroundColor Cyan
+sc.exe qc sshd
+Write-Host '=== Recent SCM events ===' -ForegroundColor Cyan
+Get-WinEvent -LogName System -MaxEvents 40 -ErrorAction SilentlyContinue |
+  Where-Object { $_.Id -in 7000,7001,7023,7024,7031,7034 -and $_.Message -match 'ssh' } |
+  Select-Object -First 3 TimeCreated,Id,Message | Format-List
+
+# Try Microsoft.OpenSSH.Preview (OpenSSH 10.4) via WinGet if built-in sshd won't start
+$svc = Get-Service sshd -ErrorAction SilentlyContinue
+if (-not $svc -or $svc.Status -ne 'Running') {
+  Write-Host '=== Installing Microsoft.OpenSSH.Preview (OpenSSH 10.4) ===' -ForegroundColor Cyan
+  Stop-Service sshd -Force -ErrorAction SilentlyContinue
+  winget install -e --id Microsoft.OpenSSH.Preview --accept-package-agreements --accept-source-agreements --override 'ADDLOCAL=Server'
+  $pf = 'C:\Program Files\OpenSSH'
+  if (Test-Path "$pf\install-sshd.ps1") { & "$pf\install-sshd.ps1" }
+  if (Test-Path "$pf\ssh-keygen.exe") { & "$pf\ssh-keygen.exe" -A }
+  if (Test-Path "$pf\FixHostFilePermissions.ps1") { & "$pf\FixHostFilePermissions.ps1" -Confirm:$false }
+  Set-Service sshd -StartupType Automatic -ErrorAction SilentlyContinue
+  Start-Service sshd -ErrorAction Continue
+}
+Write-Host '=== Final sshd status ===' -ForegroundColor Green
+Get-Service sshd | Format-Table Name,Status,StartType
+Read-Host 'Press Enter to close'
+'@ | Set-Content -Path $s -Encoding UTF8
+Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',$s)
+Remove-Item $s -Force -ErrorAction SilentlyContinue
+'''
+
 [tasks.doctor]
 description = "Verify every tool is installed and on PATH"
 run = '''
