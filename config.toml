@@ -21,6 +21,7 @@ pi = "latest"          # pi.dev coding agent
 [bootstrap.packages]
 # macOS
 "brew-cask:google-chrome" = { version = "latest", os = ["macos"] }
+"brew-cask:visual-studio-code" = { version = "latest", os = ["macos"] }
 "brew-cask:t3-code" = { version = "latest", os = ["macos"] }
 "brew-cask:antigravity" = { version = "latest", os = ["macos"] }
 "brew-cask:rex-app" = { version = "latest", os = ["macos"] }
@@ -29,6 +30,7 @@ pi = "latest"          # pi.dev coding agent
 # Windows (requires winget, built into Windows 11)
 "winget:Git.Git" = { version = "latest", os = ["windows"] }
 "winget:Google.Chrome" = { version = "latest", os = ["windows"] }
+"winget:Microsoft.VisualStudioCode" = { version = "latest", os = ["windows"] }
 "winget:T3Tools.T3Code" = { version = "latest", os = ["windows"] }
 "winget:Google.Antigravity" = { version = "latest", os = ["windows"] }
 "winget:Tailscale.Tailscale" = { version = "latest", os = ["windows"] }
