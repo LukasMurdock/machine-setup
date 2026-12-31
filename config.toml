@@ -37,6 +37,7 @@ pi = "latest"          # pi.dev coding agent
 "winget:T3Tools.T3Code" = { version = "latest", os = ["windows"] }
 "winget:Google.Antigravity" = { version = "latest", os = ["windows"] }
 "winget:Tailscale.Tailscale" = { version = "latest", os = ["windows"] }
+"winget:Microsoft.Sysinternals.Autologon" = { version = "latest", os = ["windows"] }
 
 # ── 3. Tasks: token handoff, subscription-first auth, backup & health check ──
 [tasks.receive-token]
@@ -143,6 +144,10 @@ winget install --id Superlogical.RexServer --exact --source rex --installer-type
 [tasks.fix-ssh]
 description = "Diagnose and repair Windows OpenSSH Server (auto-elevates; installs Microsoft.OpenSSH.Preview 10.4 if built-in sshd fails)"
 run = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{{config_root}}/.config/mise/scripts/fix-ssh.ps1"'
+
+[tasks.enable-autologon]
+description = "Disable AC sleep, register safe once-per-boot screen lock, and launch Sysinternals Autologon for unattended reboots (Windows)"
+run = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{{config_root}}/.config/mise/scripts/enable-autologon.ps1"'
 
 [tasks.sync-ai]
 description = "Sync LukasMurdock/ai prompts into global T3/agent skills (Codex, OpenCode, Claude, Pi, Antigravity) & seed VS Code config"

@@ -251,10 +251,27 @@ mise run auth-win
 Write-Step 'Syncing AI prompts & skills (LukasMurdock/ai)...'
 try { mise run sync-ai } catch { Write-Host "Warning: sync-ai skipped ($($_.Exception.Message))." }
 
+# 8. Always-on workstation defaults: never AC-sleep/hibernate (display still sleeps) + safe once-per-boot lock task
+Write-Step 'Configuring always-on AC power & once-per-boot lock task...'
+try {
+  powercfg /change standby-timeout-ac 0
+  powercfg /change hibernate-timeout-ac 0
+  $autoLockScript = Join-Path $MiseDir 'scripts\autolock-on-boot.ps1'
+  if (Test-Path $autoLockScript) {
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$autoLockScript`""
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+    Register-ScheduledTask -TaskName 'MachineSetup-AutoLockOnBoot' -Action $action -Trigger $trigger -Settings $settings -Description 'Locks screen once after unattended AutoAdminLogon boot so background services stay connected.' -Force | Out-Null
+  }
+} catch {
+  Write-Host "Warning: power/autolock setup skipped ($($_.Exception.Message))."
+}
+
 Write-Host @"
 
 Setup complete! Next steps:
   1. Open a new PowerShell 7 (pwsh) window
   2. Sign into Chrome (Google account) & VS Code (Settings Sync)
   3. Launch T3 Code — all authenticated CLIs are picked up automatically
+  4. Optional (unattended reboot reconnect for T3 Connect): run 'mise run enable-autologon'
 "@ -ForegroundColor Green

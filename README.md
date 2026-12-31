@@ -76,6 +76,7 @@ $env:SKIP_AUTH = "1"; irm https://raw.githubusercontent.com/LukasMurdock/machine
 | Refresh `Dev-Bootstrap` with latest local auth bundles | `mise run auth-backup` |
 | Re-hydrate logins on a machine | `mise run auth` *(macOS)* / `mise run auth-win` *(Windows)* |
 | Sync `LukasMurdock/ai` prompts into T3 `:name` shortcuts & agent skills | `mise run sync-ai` |
+| Enable unattended reboot reconnect (AC no-sleep + auto-lock + Autologon) | `mise run enable-autologon` *(Windows)* |
 | Upgrade all CLIs & Node | `mise upgrade` |
 | Upgrade GUI apps | `mise bootstrap packages upgrade` |
 | Run a tool with raw API keys instead of subscription | `fnox -P api exec -- pi` |
