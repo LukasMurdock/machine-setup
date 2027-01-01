@@ -5,7 +5,8 @@
 //   - OpenCode (all accounts via `opencode auth import --standalone`)
 //   - Codex (~/.codex/auth.json)
 //   - Pi (~/.pi/agent/auth.json)
-//   - SSH dual keys (ssh-mldsa87-p384 + ecdsa-sha2-nistp384) & PQ-hybrid ~/.ssh/config
+//   - SSH dual keys (ssh-mldsa87-p384 + ecdsa-sha2-nistp384), PQ-hybrid ~/.ssh/config & Git SSH rewrite
+//   - GitHub CLI (`gh`, optional Dev-Bootstrap/GitHub/gh-token)
 //   - Tailscale (optional TAILSCALE_AUTHKEY)
 //   - T3 Connect (non-blocking `t3 connect --for <email>` + background service)
 //   - Claude Code status (via CLAUDE_CODE_OAUTH_TOKEN)
@@ -90,6 +91,47 @@ function writeSecretFile(targetPath, contents) {
   if (!IS_WIN) fs.chmodSync(targetPath, 0o600);
 }
 
+function resolveGitBin() {
+  if (IS_WIN && fs.existsSync("C:\\Program Files\\Git\\cmd\\git.exe")) return "C:\\Program Files\\Git\\cmd\\git.exe";
+  return IS_WIN ? "git.exe" : "git";
+}
+
+function configureGitForNonInteractiveSsh(hasSshKeys) {
+  const gitBin = resolveGitBin();
+  const applied = [];
+
+  if (hasSshKeys) {
+    const rewrite = spawnSync(
+      gitBin,
+      ["config", "--global", "url.git@github.com:.insteadOf", "https://github.com/"],
+      { encoding: "utf8", windowsHide: true }
+    );
+    if (rewrite.status === 0) {
+      applied.push("https://github.com/ -> git@github.com:");
+    } else {
+      console.error(`  warning setting git SSH rewrite: ${(rewrite.stderr || rewrite.error?.message || "").trim()}`);
+    }
+  }
+
+  // Prevent Windows Git Credential Manager / background git commands from hanging on hidden GUI prompts
+  if (IS_WIN || hasSshKeys) {
+    const nonInteractive = spawnSync(
+      gitBin,
+      ["config", "--global", "credential.interactive", "never"],
+      { encoding: "utf8", windowsHide: true }
+    );
+    if (nonInteractive.status === 0) {
+      applied.push("credential.interactive=never");
+    } else {
+      console.error(
+        `  warning setting git credential.interactive: ${(nonInteractive.stderr || nonInteractive.error?.message || "").trim()}`
+      );
+    }
+  }
+
+  return applied;
+}
+
 function resolveSshBin() {
   if (IS_WIN && fs.existsSync("C:\\Program Files\\OpenSSH\\ssh.exe")) return "C:\\Program Files\\OpenSSH\\ssh.exe";
   if (!IS_WIN && fs.existsSync("/opt/homebrew/bin/ssh")) return "/opt/homebrew/bin/ssh";
@@ -144,7 +186,13 @@ function configureSshClient(sshDir) {
 
   const begin = "# BEGIN machine-setup";
   const end = "# END machine-setup";
-  const blockLines = [begin, "Host *", ...idLines];
+  const blockLines = [
+    begin,
+    "Host github.com",
+    "  StrictHostKeyChecking accept-new",
+    "Host *",
+    ...idLines,
+  ];
   if (preferredKex.length > 0) {
     blockLines.push(`  KexAlgorithms ${preferredKex.join(",")}`);
   }
@@ -361,6 +409,39 @@ function main() {
     console.log(
       `  configured ~/.ssh/config (mldsa87-p384=${sshCfg.mldsaActive ? "active" : "standby/P-384 fallback"}, kex=${sshCfg.kex})`
     );
+  }
+  const gitApplied = configureGitForNonInteractiveSsh(Boolean(sshCfg));
+  if (gitApplied.length > 0) {
+    console.log(`  configured git (${gitApplied.join(", ")})`);
+  }
+
+  // 5b. GitHub CLI (`gh`) — optional silent login via Dev-Bootstrap/GitHub/gh-token
+  console.log("==> GitHub CLI (gh)");
+  const ghEnv = { ...env, GH_PROMPT_DISABLED: "1" };
+  const ghStatus = runBin("gh", ["auth", "status"], { env: ghEnv });
+  if (ghStatus.error) {
+    console.log(`  skipped (gh not installed yet: ${ghStatus.error.message})`);
+  } else if (ghStatus.status === 0) {
+    console.log("  already signed in");
+  } else {
+    const ghTok = opRead("op://Dev-Bootstrap/GitHub/gh-token", env);
+    if (ghTok.ok) {
+      const login = runBin(
+        "gh",
+        ["auth", "login", "--hostname", "github.com", "--with-token"],
+        { input: `${ghTok.value}\n`, env: ghEnv }
+      );
+      if (login.status === 0) {
+        runBin("gh", ["config", "set", "git_protocol", "ssh", "--host", "github.com"], { env: ghEnv });
+        console.log("  signed in via Dev-Bootstrap/GitHub/gh-token");
+      } else {
+        console.error(`  gh auth login failed (${login.status}): ${(login.stderr || login.stdout || "").trim()}`);
+      }
+    } else if (!ghTok.notFound) {
+      console.error(`  ERROR reading Dev-Bootstrap/GitHub/gh-token: ${ghTok.error}`);
+    } else {
+      console.log("  skipped (optional: add GitHub/gh-token to Dev-Bootstrap, or run 'gh auth login')");
+    }
   }
 
   // 6. Tailscale — supports both non-expiring OAuth client secrets (tskey-client-...)

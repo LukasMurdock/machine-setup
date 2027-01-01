@@ -10,6 +10,7 @@ bash = true
 node = "24"                  # required by pi (>=22.19) and JS tooling
 "github:jdx/fnox" = "latest" # jdx secret manager (use github: directly; packslip has <24h single-release issue)
 op = "latest"                # 1Password CLI (used under the hood by fnox)
+gh = "latest"                # GitHub CLI (used by T3 Code PR lookups & git workflows)
 cloudflared = "latest"       # temporary Quick Tunnel for 0-typing phone-QR token handoff
 opencode = "latest"    # OpenCode CLI
 codex = "latest"       # OpenAI Codex CLI
@@ -156,7 +157,7 @@ run = 'node "{{config_root}}/.config/mise/scripts/sync-ai.mjs"'
 [tasks.doctor]
 description = "Verify every tool is installed and on PATH"
 run = '''
-for cmd in node fnox op cloudflared opencode codex claude agy pi rex tailscale t3; do
+for cmd in node fnox op gh cloudflared opencode codex claude agy pi rex tailscale t3; do
   printf "%-12s -> %s\n" "$cmd" "$(command -v "$cmd" 2>/dev/null || echo MISSING)"
 done
 '''

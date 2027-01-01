@@ -1,6 +1,6 @@
 # Ultra-Minimal Machine Setup (`mise bootstrap` + `fnox` + 1Password)
 
-One-command fresh setup for **macOS** and **Windows** — installs `node`, `fnox`, `op`, `opencode`, `codex`, `claude` (Claude Code), `agy` + Antigravity App, `pi` (`pi.dev`), **Google Chrome**, **VS Code**, **T3 Code**, **Rex** (`superlogical.com/rex`), and **Tailscale**, then hydrates your subscription logins via `fnox` + a read-only 1Password Service Account.
+One-command fresh setup for **macOS** and **Windows** — installs `node`, `fnox`, `op`, `gh`, `opencode`, `codex`, `claude` (Claude Code), `agy` + Antigravity App, `pi` (`pi.dev`), **Google Chrome**, **VS Code**, **T3 Code**, **Rex** (`superlogical.com/rex`), and **Tailscale**, then hydrates your subscription logins via `fnox` + a read-only 1Password Service Account.
 
 ---
 
@@ -46,7 +46,7 @@ $env:SKIP_AUTH = "1"; irm https://raw.githubusercontent.com/LukasMurdock/machine
   - **Or 90-day quick key:** Save a reusable `tskey-auth-...` key in `Dev-Bootstrap/Tailscale` → `auth-key`.
   - On Windows, `hydrate-auth.mjs` automatically passes `--unattended` so Tailscale stays connected across reboots for remote Rex/SSH access.
 - **T3 Connect:** email stored in `Dev-Bootstrap` → item `T3` → field `email` (keeps your email out of this public repo; `hydrate-auth.mjs` automatically runs `t3 connect --for <email>` and installs/starts the T3 background service).
-- **Optional:** add `GitHub/mise-pat` (avoids 60 req/hr GitHub API limits).
+- **Optional:** add `GitHub/mise-pat` (avoids 60 req/hr GitHub API limits) and `GitHub/gh-token` (silently signs in `gh` for T3 Code PR lookups).
 
 > **Subscription-safe by design:** `fnox.toml` never exports `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in your default shell, so Claude Code and Codex always use your subscription instead of billing API credits. JSON auth bundles live in `[profiles.bootstrap.secrets]` and are only fetched on demand during `mise run auth`.
 

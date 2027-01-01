@@ -26,6 +26,7 @@ OPENCODE_AUTH_JSON = { provider = "op", value = "OpenCode/auth-export-json", if_
 CODEX_AUTH_JSON    = { provider = "op", value = "Codex/auth-json", if_missing = "ignore" }
 PI_AUTH_JSON       = { provider = "op", value = "Pi/auth-json", if_missing = "ignore" }
 TAILSCALE_AUTHKEY  = { provider = "op", value = "Tailscale/auth-key", if_missing = "ignore" }
+GH_TOKEN           = { provider = "op", value = "GitHub/gh-token", if_missing = "ignore" }
 
 # ── Optional API-key profile (`fnox -P api exec -- <cmd>`) ──────────────────
 [profiles.api.secrets]
